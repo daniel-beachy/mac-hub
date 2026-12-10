@@ -69,7 +69,7 @@ What this means for the design:
 | Charger | Closed | Off | Normal clamshell sleep | No hold |
 | Battery | Closed | any | Sleeps | macOS ignores the hold on battery (tests C and D) |
 | Plugged in while closed | Closed | On | Wakes, then stays awake | Test E; the screen lights for about 4 s |
-| Mac gets hot (thermal state "serious") | Closed | On | Lets go so it can sleep | The helper releases the hold |
+| Mac gets hot (thermal state "serious") | Closed | On | Lets go so it can sleep, then holds again once it's cool | The helper releases the hold. Asleep, it can't run, so it takes the hold back at the next dark wake (network or maintenance). A timed wake would need admin rights, so none is used. Not tested yet. |
 
 - **The switch is on by default** and survives restarts.
 - **Records, not messages:** the helper logs each decision to the unified log under its own subsystem, and the recorder collects those lines.

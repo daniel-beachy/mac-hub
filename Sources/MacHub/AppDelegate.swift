@@ -35,7 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         menu.delegate = self
         menu.autoenablesItems = false
-        item.menu = menu
+        // No fixed menu: a left click opens it, a right click flips the switch.
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
 
         registerHelper()
@@ -168,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                 action: #selector(toggleKeepAwake(_:)), keyEquivalent: "")
         toggle.target = self
         toggle.state = status.switchOn ? .on : .off
+        toggle.toolTip = "Right-click the menu bar icon to flip this without opening the menu."
         menu.addItem(toggle)
 
         let summary = info(status.summary)
@@ -224,10 +228,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Actions
 
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let rightClick = event?.type == .rightMouseUp
+            || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
+        if rightClick {
+            flipKeepAwake(from: "a right click")
+            return
+        }
+        guard let statusItem else { return }
+        statusItem.menu = menu
+        sender.performClick(nil)  // opens the menu and returns when it closes
+        statusItem.menu = nil
+    }
+
     @objc private func toggleKeepAwake(_ sender: NSMenuItem) {
+        flipKeepAwake(from: "the menu")
+    }
+
+    private func flipKeepAwake(from source: String) {
         let on = !Settings.keepAwakeEnabled
         Settings.setKeepAwakeEnabled(on)
-        log.notice("Keep-awake switch turned \(on ? "on" : "off", privacy: .public) from the menu")
+        log.notice("Keep-awake switch turned \(on ? "on" : "off", privacy: .public) from \(source, privacy: .public)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.refresh() }
     }
 

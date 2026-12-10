@@ -20,7 +20,7 @@ Tested on an M1 Pro with macOS 26, without an external display:
 
 It needs no admin rights and changes no `pmset` settings.
 
-launchd runs the helper as a login agent with `KeepAlive`, so it restarts if it ever exits, and it doesn't depend on the menu app. Quitting the menu leaves keep-awake working. The menu app shows the switch and what a closed lid would do right now. It also checks the helper's health: whether its process is running, whether its heartbeat is fresh, and whether macOS really lists its assertion.
+launchd runs the helper as a login agent with `KeepAlive`, so it restarts if it ever exits, and it doesn't depend on the menu app. Quitting the menu leaves keep-awake working. The menu app shows the switch and what a closed lid would do right now; right-clicking its icon flips the switch. It also checks the helper's health: whether its process is running, whether its heartbeat is fresh, and whether macOS really lists its assertion.
 
 The menu bar icon:
 
