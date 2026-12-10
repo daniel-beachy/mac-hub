@@ -1,0 +1,34 @@
+# Mac Hub: instructions for agents
+
+A native macOS menu bar app (Swift and Apple frameworks only) that keeps the Mac awake with the lid closed on power. Later milestones add a diagnostics recorder, clickable alerts and a job watcher. This repo is public; the data stays on the Mac.
+
+## Read first
+
+- `docs/PLAN.md` is the agreed design and milestone plan, including the lid test results. Build from it milestone by milestone, and don't re-decide what it settles.
+- Project note (status, design agreed, decisions): `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/obsidian-vault/70 Claude/AI Projects/Mac Hub.md`. The playbook is `AI Projects Playbook.md` in the same folder.
+- Background notes: `~/brain/ideas/mac-hub/README.md` and `~/brain/home/macbook/README.md`. These are private, so never copy anything from them into this repo.
+
+## Hard rules
+
+- **Native only:** Swift with Apple's frameworks. No Node, Python, web views, local servers or third-party packages. If something truly can't be done natively, ask Dan first. Prefer Apple frameworks to shelling out to Apple's command-line tools.
+- **Keep-awake stays separate and simple.** `MacHubAwake` depends only on `KeepAwakeKit`, which stays tiny and dependency-free. Recorder, database, alert and job code go in other targets and must never be linked into the helper.
+- **No admin rights** unless a feature truly needs them. Dan is OK giving his password, but ask first.
+- **Public repo:** no personal data, drive names, real paths from Dan's Mac or recorded data. Those go in settings or in `~/Library/Application Support/MacHub/`.
+- **Background jobs:** the helper (a launchd agent) and the app (a login item) have rows in `~/brain/ideas/mac-hub/jobs.md`. Update them if their behavior changes.
+
+## Layout
+
+- `Sources/KeepAwakeKit`: IDs, the switch setting, `KeepAwakePolicy` (when to hold), `HelperState` (the state file), `HelperHealthCheck`, and `SystemProbe` (read-only IOKit queries).
+- `Sources/MacHubAwake`: the helper (`main.swift`).
+- `Sources/MacHub`: the menu bar app (AppKit `NSStatusItem` and `NSMenu`).
+- `Resources/`: `Info.plist` and the helper's launchd plist.
+- `scripts/build-app.sh`: builds, signs and, with `--install`, installs and restarts.
+
+## Working on it
+
+- `swift test` runs the unit tests. Any change to the policy or the health checks needs a test.
+- `scripts/build-app.sh --install` rebuilds the app and restarts both processes. Then verify on the Mac:
+  - `pmset -g assertions | grep MacHubAwake` shows the hold on power;
+  - `cat ~/Library/Application\ Support/MacHub/awake-state.json` shows the helper's state;
+  - `/usr/bin/log show --last 10m --predicate 'subsystem == "io.github.daniel-beachy.machub"'` shows its log. Use the full path, because zsh has a `log` builtin.
+- Lid behavior can only be tested with Dan closing the lid. The recorder approach from the lid test is in `docs/PLAN.md`.

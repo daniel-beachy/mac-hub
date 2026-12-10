@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+.swiftpm/
+build/
+*.xcodeproj/xcuserdata/
+
+# Recorded data never belongs in this repo. It lives in
+# ~/Library/Application Support/MacHub/ on the Mac.
+*.sqlite
+*.sqlite-*
+*.db
+*.asl
+*.log
