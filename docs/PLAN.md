@@ -91,7 +91,8 @@ Recording starts the first time the app launches. When in doubt, keep it.
 | Apps opened and quit | `NSWorkspace` launch and terminate notifications |
 | Drives | DiskArbitration: appeared, mounted, unmounted, ejected, disappeared, plus who asked for an unmount. Each event is classified as a clean eject, yanked, or unmounted by sleep or shutdown. Watched drives are flagged. |
 | Heartbeat | One row a minute. A gap without a sleep event means a hang, a crash or power loss. |
-| Also | Thermal state, battery health once a day, network changes, screen lock and unlock |
+| Heat | Thermal state changes (`ProcessInfo`), and the battery temperature with each heartbeat (`AppleSmartBattery` `Temperature` in the IORegistry, readable without admin; 30.5 °C on the first check). CPU and GPU temperatures in °C need a private sensor API, so ask Dan first. Dan wants heat as a chart in the later hub window. |
+| Also | Battery health once a day, network changes, screen lock and unlock |
 
 - **For Claude later:** `docs/DIAGNOSTICS.md` will describe the tables and give ready-made `sqlite3` queries, and the "Copy timeline for Claude" menu item copies the last 24 hours as plain text.
 

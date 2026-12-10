@@ -14,6 +14,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var refreshTimer: Timer?
     private var helperStateToken: Int32 = 0
     private var lastIcon: KeepAwakeStatus.Icon?
+    private var menuIsOpen = false
+    private var live: LiveItems?
+
+    /// The menu lines that change while the menu is open, so they can be updated in place.
+    private struct LiveItems {
+        let toggle, summary, conditions, helper: NSMenuItem
+        let detail: NSMenuItem?
+        let shape: String
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if anotherInstanceIsRunning() {
@@ -33,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerLoginItemOnFirstLaunch()
 
         notify_register_dispatch(MacHubIDs.helperStateChangedNotification, &helperStateToken, .main) { _ in
-            MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.refreshIcon() }
+            MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.refresh() }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -41,15 +50,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated {
                 guard let app = NSApp.delegate as? AppDelegate else { return }
                 app.lastWake = Date()
-                app.refreshIcon()
+                app.refresh()
             }
         }
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
-            MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.refreshIcon() }
+        // Common modes, so it also fires while the menu is open.
+        let timer = Timer(timeInterval: 15, repeats: true) { _ in
+            MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.refresh() }
         }
-        refreshIcon()
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
+        refresh()
         // The helper may take a moment to start after registering.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.refreshIcon() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.refresh() }
     }
 
     // MARK: Setup
@@ -90,8 +102,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Icon
 
-    private func refreshIcon() {
-        let status = KeepAwakeStatus.gather(lastWake: lastWake, helperRegistrationError: helperRegistrationError)
+    /// Updates the icon, and the menu too if it's open.
+    private func refresh() {
+        let status = currentStatus()
+        applyIcon(status)
+        guard menuIsOpen else { return }
+        if let live, live.shape == shape(of: status) {
+            updateLiveItems(live, status)
+        } else {
+            buildMenu(status)
+        }
+    }
+
+    private func currentStatus() -> KeepAwakeStatus {
+        KeepAwakeStatus.gather(lastWake: lastWake, helperRegistrationError: helperRegistrationError)
+    }
+
+    private func applyIcon(_ status: KeepAwakeStatus) {
         guard let button = statusItem?.button else { return }
         let (symbol, description): (String, String) = switch status.icon {
         case .awake: ("cup.and.heat.waves.fill", "Mac Hub: a closed lid stays awake")
@@ -111,7 +138,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let status = KeepAwakeStatus.gather(lastWake: lastWake, helperRegistrationError: helperRegistrationError)
+        let status = currentStatus()
+        buildMenu(status)
+        applyIcon(status)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) { menuIsOpen = true }
+    func menuDidClose(_ menu: NSMenu) { menuIsOpen = false }
+
+    /// Which optional items the menu has; if this changes, the menu is rebuilt.
+    private func shape(of status: KeepAwakeStatus) -> String {
+        "\(status.helperDetail != nil)|\(status.helperService.rawValue)"
+    }
+
+    private func updateLiveItems(_ live: LiveItems, _ status: KeepAwakeStatus) {
+        live.toggle.state = status.switchOn ? .on : .off
+        live.summary.title = status.summary
+        live.conditions.title = status.conditions
+        live.helper.title = status.helperLine
+        live.helper.image = status.helperOK
+            ? nil : NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        if let detail = status.helperDetail { live.detail?.title = detail }
+    }
+
+    private func buildMenu(_ status: KeepAwakeStatus) {
         menu.removeAllItems()
 
         let toggle = NSMenuItem(title: "Keep Awake with Lid Closed on Power",
@@ -120,16 +170,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggle.state = status.switchOn ? .on : .off
         menu.addItem(toggle)
 
-        menu.addItem(info(status.summary))
-        menu.addItem(info(status.conditions))
+        let summary = info(status.summary)
+        let conditions = info(status.conditions)
+        menu.addItem(summary)
+        menu.addItem(conditions)
         menu.addItem(.separator())
 
         let helper = info(status.helperLine)
-        if !status.helperOK {
-            helper.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
-        }
         menu.addItem(helper)
-        if let detail = status.helperDetail { menu.addItem(info(detail)) }
+        let detail = status.helperDetail.map(info)
+        if let detail { menu.addItem(detail) }
+        let live = LiveItems(toggle: toggle, summary: summary, conditions: conditions,
+                             helper: helper, detail: detail, shape: shape(of: status))
+        updateLiveItems(live, status)
+        self.live = live
         if status.helperService == .requiresApproval {
             let open = NSMenuItem(title: "Open Login Items Settings…",
                                   action: #selector(openLoginItems), keyEquivalent: "")
@@ -160,8 +214,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quit.target = self
         quit.toolTip = "Keep-awake keeps working while the menu is closed."
         menu.addItem(quit)
-
-        refreshIcon()
     }
 
     private func info(_ title: String) -> NSMenuItem {
@@ -176,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let on = !Settings.keepAwakeEnabled
         Settings.setKeepAwakeEnabled(on)
         log.notice("Keep-awake switch turned \(on ? "on" : "off", privacy: .public) from the menu")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.refreshIcon() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.refresh() }
     }
 
     @objc private func toggleLoginItem(_ sender: NSMenuItem) {
@@ -193,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func retryHelperRegistration() {
         registerHelper()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.refreshIcon() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.refresh() }
     }
 
     @objc private func openLoginItems() {
