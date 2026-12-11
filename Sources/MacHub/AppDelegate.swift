@@ -1,5 +1,6 @@
 import AlertKit
 import AppKit
+import JobKit
 import KeepAwakeKit
 import notify
 import os
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var live: LiveItems?
     let recorder = Recorder()
     private lazy var alerts = AlertCenter(recorder: recorder)
+    private(set) lazy var jobs = JobWatcher(recorder: recorder, inbox: alerts.inbox)
 
     /// The menu lines that change while the menu is open, so they can be updated in place.
     private struct LiveItems {
@@ -56,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerHelper()
         recorder.onChange = { [weak self] in self?.refresh() }
         alerts.onChange = { [weak self] in self?.refresh() }
+        jobs.onChange = { [weak self] in self?.refresh() }
         if setUpMenuAgent() {
             // launchd is starting its own copy, which will quit this one. Record only
             // if that doesn't happen.
@@ -97,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startRecording() {
         recorder.start()
         alerts.start()
+        jobs.start()
     }
 
     private func otherInstances() -> [NSRunningApplication] {
@@ -247,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         addRecorderItems()
         addAlertItems()
+        addJobItems()
 
         let folder = NSMenuItem(title: "Open Data Folder", action: #selector(openDataFolder), keyEquivalent: "")
         folder.target = self
@@ -347,6 +352,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func addJobItems() {
+        guard jobs.started else { return }
+        let bad = jobs.badCount
+        let title: String
+        if jobs.lastCheck == nil { title = "Jobs: checking…" }
+        else if jobs.verdicts.isEmpty { title = "Jobs: not watched yet" }
+        else if bad == 0 { title = "Jobs: all fine" }
+        else { title = bad == 1 ? "Jobs: 1 needs a look" : "Jobs: \(bad) need a look" }
+        let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        if bad > 0 || !jobs.listProblems.isEmpty {
+            top.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        }
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+
+        let order: [JobState: Int] = [.bad: 0, .paused: 2, .unchecked: 3, .ok: 4]
+        let sorted = jobs.verdicts.enumerated().sorted {
+            let a = (order[$0.element.state] ?? 5) + ($0.element.unlisted ? 1 : 0)
+            let b = (order[$1.element.state] ?? 5) + ($1.element.unlisted ? 1 : 0)
+            return a != b ? a < b : $0.offset < $1.offset
+        }.map(\.element)
+        var shownUnlistedHeader = false
+        for verdict in sorted {
+            if verdict.unlisted && !shownUnlistedHeader {
+                if submenu.numberOfItems > 0 { submenu.addItem(.separator()) }
+                submenu.addItem(info("Not in the jobs list"))
+                shownUnlistedHeader = true
+            } else if !verdict.unlisted && shownUnlistedHeader {
+                submenu.addItem(.separator())
+                shownUnlistedHeader = false
+            }
+            submenu.addItem(jobItem(verdict))
+        }
+        for problem in jobs.listProblems {
+            let item = info(problem)
+            item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        if let checked = jobs.lastCheck {
+            submenu.addItem(info("Checked \(Self.when(checked)), every 5 minutes"))
+        }
+        let check = NSMenuItem(title: "Check Now", action: #selector(checkJobsNow), keyEquivalent: "")
+        check.target = self
+        submenu.addItem(check)
+        if jobs.jobsFile != nil {
+            let open = NSMenuItem(title: "Open the Jobs List", action: #selector(openJobsList), keyEquivalent: "")
+            open.target = self
+            submenu.addItem(open)
+        }
+        let choose = NSMenuItem(title: "Choose the Jobs List…", action: #selector(chooseJobsList), keyEquivalent: "")
+        choose.target = self
+        submenu.addItem(choose)
+        top.submenu = submenu
+        menu.addItem(top)
+    }
+
+    private func jobItem(_ verdict: JobVerdict) -> NSMenuItem {
+        var text = verdict.name
+        if let first = verdict.problems.first { text += "  —  \(first)" }
+        else if verdict.state == .paused { text += "  —  paused" }
+        if text.count > 100 { text = String(text.prefix(98)) + "…" }
+        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        let symbol = switch verdict.state {
+        case .bad: "exclamationmark.triangle"
+        case .paused: "pause.circle"
+        case .unchecked: "questionmark.circle"
+        case .ok: "checkmark.circle"
+        }
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: verdict.state.rawValue)
+        item.toolTip = (verdict.problems + verdict.notes).joined(separator: "\n")
+        if let link = verdict.link {
+            item.action = #selector(openAlertLink(_:))
+            item.target = self
+            item.representedObject = link.absoluteString
+        } else {
+            item.isEnabled = verdict.state == .bad
+        }
+        return item
+    }
+
     private func alertItem(_ event: RecordedEvent, dated: Bool) -> NSMenuItem {
         let title = event.details["title"]?.string ?? event.summary
         let source = event.details["source"]?.string.map { "\(AlertFormat.displaySource($0)): " } ?? ""
@@ -423,6 +509,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openAlertsFolder() {
         try? alerts.inbox.ensureFolders()
         NSWorkspace.shared.open(AlertCenter.folder)
+    }
+
+    @objc private func checkJobsNow() {
+        jobs.checkNow()
+    }
+
+    @objc private func openJobsList() {
+        if let file = jobs.jobsFile { NSWorkspace.shared.open(file) }
+    }
+
+    @objc private func chooseJobsList() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose the Markdown file that lists the Mac's background jobs."
+        panel.allowedContentTypes = [.init(filenameExtension: "md") ?? .plainText, .plainText]
+        panel.canChooseDirectories = false
+        if let file = jobs.jobsFile { panel.directoryURL = file.deletingLastPathComponent() }
+        NSApp.activate()
+        if panel.runModal() == .OK, let url = panel.url { jobs.jobsFile = url }
     }
 
     @objc private func openNotificationSettings() {

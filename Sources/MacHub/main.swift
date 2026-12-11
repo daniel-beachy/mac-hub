@@ -1,5 +1,6 @@
 import AlertKit
 import AppKit
+import JobKit
 import RecorderKit
 
 // `MacHub --alert --title T [--summary S] [--link URL] [--source NAME] [--id ID]` drops an
@@ -40,6 +41,23 @@ if let flag = CommandLine.arguments.firstIndex(of: "--timeline") {
         FileHandle.standardError.write(Data("Couldn't open the recorder's database: \(error)\n".utf8))
         exit(1)
     }
+}
+
+// `MacHub --jobs [file]` checks every job against the jobs list once, prints the result and
+// exits (1 if any job needs a look). Agents run it after adding a row; see docs/JOBS.md.
+if let flag = CommandLine.arguments.firstIndex(of: "--jobs") {
+    let given = CommandLine.arguments.dropFirst(flag + 1).first.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+    let file = given ?? MainActor.assumeIsolated { JobWatcher.configuredJobsFile }
+    JobProbe().gather(jobsFile: file, awakeSince: .distantPast) { result in
+        var snap = result.snapshot
+        snap.claudeAppRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: JobWatcher.claudeBundleID).isEmpty
+        let problems = [result.listProblem].compactMap { $0 } + (result.list?.problems ?? [])
+        let verdicts = result.list.map { JobHealth.evaluate($0, snap) } ?? []
+        if let file { print("Jobs list: \((file.path as NSString).abbreviatingWithTildeInPath)\n") }
+        print(JobHealth.report(verdicts, listProblems: problems), terminator: "")
+        exit(verdicts.contains { $0.state == .bad } || result.list == nil ? 1 : 0)
+    }
+    RunLoop.main.run()  // main-queue work then runs on the main thread
 }
 
 MainActor.assumeIsolated {

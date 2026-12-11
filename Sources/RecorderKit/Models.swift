@@ -24,6 +24,7 @@ public enum EventKind: String, Sendable, CaseIterable, Codable {
     case report                             // a new crash, panic or shutdown-stall report
     case gap                                // no heartbeat for a while without a sleep
     case alert                              // a clickable alert a job dropped in the alerts folder
+    case job                                // the job watcher: a job turned bad, recovered or left the list
     case warning                            // something worth a look, such as awake on battery with the lid closed
 
     /// Kinds that make the timeline and the menu's recent events noisy.

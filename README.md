@@ -2,7 +2,7 @@
 
 A small native macOS menu bar app, written in Swift with Apple's frameworks only. There is no other runtime, web view or local server.
 
-It keeps a MacBook awake with the lid closed while it's on the charger, with the screen off. On battery, a closed lid sleeps normally. It also records what the Mac does (sleep, wake, lid, power, heat, drives, restarts and their causes) into a local SQLite database; see [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md). Other jobs can show clickable notifications through it by dropping a small JSON file in a folder; see [docs/ALERTS.md](docs/ALERTS.md). A later milestone adds a watcher for the Mac's background jobs. See [docs/PLAN.md](docs/PLAN.md).
+It keeps a MacBook awake with the lid closed while it's on the charger, with the screen off. On battery, a closed lid sleeps normally. It also records what the Mac does (sleep, wake, lid, power, heat, drives, restarts and their causes) into a local SQLite database; see [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md). Other jobs can show clickable notifications through it by dropping a small JSON file in a folder; see [docs/ALERTS.md](docs/ALERTS.md). And it watches the Mac's background jobs against a hand-kept list, with an alert when one breaks; see [docs/JOBS.md](docs/JOBS.md). The design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## How keep-awake works
 
@@ -32,6 +32,17 @@ launchd runs the menu app as a second launch agent, so it starts at login and is
 
 A job writes `{"title": …, "summary": …, "link": …, "source": …}` into `~/Library/Application Support/MacHub/alerts/`, or runs `MacHub --alert --title …`. Mac Hub picks the file up within a second and shows a macOS notification; clicking it opens the link (any link an app on the Mac can open). Each file then moves to `sent/`, or to `rejected/` with a reason. The menu's Recent Alerts submenu lists the last ten, with older ones by day. Details: [docs/ALERTS.md](docs/ALERTS.md).
 
+## Job watcher
+
+Every 5 minutes Mac Hub reads a Markdown list of the Mac's background jobs (its path is a setting) and checks each one:
+
+- launchd jobs: loaded, last exit code, running if they should be;
+- Claude scheduled tasks: missed, failed or stuck runs;
+- files a job should keep fresh;
+- optional status files that jobs write themselves.
+
+It also flags launch agents and repeating Claude tasks that aren't on the list, and rows whose job is gone. The Jobs submenu shows each job; an alert goes out when one turns bad, then at most once a day while it stays bad. `MacHub --jobs` prints the same check. Details: [docs/JOBS.md](docs/JOBS.md).
+
 The menu bar icon:
 
 | Icon | Meaning |
@@ -45,7 +56,7 @@ The menu bar icon:
 Requirements: macOS 14 or later and Xcode (Swift 6).
 
 ```bash
-swift test                       # unit tests: keep-awake policy, health checks, recorder, alerts
+swift test                       # unit tests: keep-awake policy, health checks, recorder, alerts, jobs
 scripts/build-app.sh --install   # build, sign, install to ~/Applications, (re)start
 ```
 
@@ -56,10 +67,11 @@ The script signs with the first "Apple Development" identity in the keychain, or
 | What | Where |
 |---|---|
 | App | `~/Applications/Mac Hub.app` (the helper and its launchd plist are inside the bundle) |
-| Data | `~/Library/Application Support/MacHub/`: `recorder.sqlite`, `powerlogs/`, `reports/`, `alerts/`, and `awake-state.json` (the helper's state) |
+| Data | `~/Library/Application Support/MacHub/`: `recorder.sqlite`, `powerlogs/`, `reports/`, `alerts/`, `status/` (jobs' own status files), `jobs-state.json` (the job watcher's memory) and `awake-state.json` (the helper's state) |
 | Switch | `defaults read io.github.daniel-beachy.machub keepAwakeEnabled` |
 | Logs | `log show --last 1h --predicate 'subsystem == "io.github.daniel-beachy.machub"'` |
 | Watched drives | `defaults write io.github.daniel-beachy.machub watchedDrives -array "Drive Name"` |
+| Jobs list | `defaults write io.github.daniel-beachy.machub jobsFile "~/path/to/jobs.md"` |
 
 Nothing the app records ever goes in this repo.
 

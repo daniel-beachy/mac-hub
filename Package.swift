@@ -18,9 +18,13 @@ let package = Package(
         .target(name: "RecorderKit", linkerSettings: [.linkedLibrary("sqlite3")]),
         // Clickable alerts: the file format and the alert folder. Never linked into the helper.
         .target(name: "AlertKit"),
-        .executableTarget(name: "MacHub", dependencies: ["KeepAwakeKit", "RecorderKit", "AlertKit"]),
+        // The job watcher: the jobs list, cron schedules, the Claude app's task files and
+        // the health rules. Never linked into the helper.
+        .target(name: "JobKit"),
+        .executableTarget(name: "MacHub", dependencies: ["KeepAwakeKit", "RecorderKit", "AlertKit", "JobKit"]),
         .testTarget(name: "KeepAwakeKitTests", dependencies: ["KeepAwakeKit"]),
         .testTarget(name: "RecorderKitTests", dependencies: ["RecorderKit"]),
         .testTarget(name: "AlertKitTests", dependencies: ["AlertKit"]),
+        .testTarget(name: "JobKitTests", dependencies: ["JobKit"]),
     ]
 )

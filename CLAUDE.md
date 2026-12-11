@@ -14,7 +14,7 @@ A native macOS menu bar app (Swift and Apple frameworks only) that keeps the Mac
 - **Keep-awake stays separate and simple.** `MacHubAwake` depends only on `KeepAwakeKit`, which stays tiny and dependency-free. Recorder, database, alert and job code go in other targets and must never be linked into the helper.
 - **No admin rights** unless a feature truly needs them. Dan is OK giving his password, but ask first.
 - **Public repo:** no personal data, drive names, real paths from Dan's Mac or recorded data. Those go in settings or in `~/Library/Application Support/MacHub/`.
-- **Background jobs:** the helper (a launchd agent) and the app (a login item) have rows in `~/brain/ideas/mac-hub/jobs.md`. Update them if their behavior changes.
+- **Background jobs:** the helper (a launchd agent) and the app (a login item) have rows in `~/brain/ideas/mac-hub/jobs.md`, which is also the job watcher's list (the `jobsFile` setting). Update them if their behavior changes, and run `MacHub --jobs` after changing a row.
 
 ## Layout
 
@@ -22,16 +22,18 @@ A native macOS menu bar app (Swift and Apple frameworks only) that keeps the Mac
 - `Sources/MacHubAwake`: the helper (`main.swift`).
 - `Sources/RecorderKit`: the recorder's SQLite store, models, and the pure logic (shutdown verdicts, drive classification, timeline text). Tested.
 - `Sources/AlertKit`: the alert file format (parsing, allowed links) and the alerts folder (pending, sent, rejected). Tested.
-- `Sources/MacHub`: the menu bar app (AppKit `NSStatusItem` and `NSMenu`); `Recorder/` holds the live sources (IOKit power, DiskArbitration, `OSLogStore`, `NSWorkspace`, Network); `Alerts/` watches the alerts folder and posts notifications (`UserNotifications`).
+- `Sources/JobKit`: the job watcher's pure logic: the jobs list format, cron schedules, the Claude app's task files, the health rules and when to alert. Tested.
+- `Sources/MacHub`: the menu bar app (AppKit `NSStatusItem` and `NSMenu`); `Recorder/` holds the live sources (IOKit power, DiskArbitration, `OSLogStore`, `NSWorkspace`, Network); `Alerts/` watches the alerts folder and posts notifications (`UserNotifications`); `Jobs/` gathers job facts (`SMJobCopyDictionary`, files) and runs the watcher.
 - `Resources/`: `Info.plist` and the two launchd plists (helper, menu app).
 - `docs/DIAGNOSTICS.md`: the database's tables and ready-made queries.
 - `docs/ALERTS.md`: the alert file format, the `--alert` command, and what happens to each file.
+- `docs/JOBS.md`: the jobs list format, each check, and the `--jobs` command.
 - `scripts/build-app.sh`: builds, signs and, with `--install`, installs and restarts.
 - `scripts/make-icon.swift`: draws the app icon in code and writes `Resources/AppIcon.icns`. Rerun it after changing the drawing.
 
 ## Working on it
 
-- `swift test` runs the unit tests. Any change to the policy, the health checks, RecorderKit's logic or AlertKit needs a test.
+- `swift test` runs the unit tests. Any change to the policy, the health checks, RecorderKit's logic, AlertKit or JobKit needs a test.
 - `scripts/build-app.sh --install` rebuilds the app and restarts both processes. Then verify on the Mac:
   - `pmset -g assertions | grep MacHubAwake` shows the hold on power;
   - `cat ~/Library/Application\ Support/MacHub/awake-state.json` shows the helper's state;

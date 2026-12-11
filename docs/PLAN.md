@@ -1,6 +1,6 @@
 # Mac Hub plan
 
-Design agreed 2026-12-10, after the lid test. Milestones 1 (keep-awake), 2 (diagnostics recorder) and 3 (clickable alerts, [ALERTS.md](ALERTS.md)) are built and installed. The brain follow-up sends its alerts through it since 2026-12-10.
+Design agreed 2026-12-10, after the lid test. Milestones 1 (keep-awake), 2 (diagnostics recorder), 3 (clickable alerts, [ALERTS.md](ALERTS.md)) and 4 (job watcher, [JOBS.md](JOBS.md)) are built and installed. The brain follow-up sends its alerts through it since 2026-12-10.
 
 Mac Hub is a native macOS menu bar app, in Swift with Apple's frameworks only. It keeps the Mac awake with the lid closed while plugged in, records what the Mac does, shows clickable alerts that jobs drop in a folder, and watches the Mac's background jobs.
 
@@ -120,6 +120,12 @@ Recording starts the first time the app launches. When in doubt, keep it.
   - jobs that can report: an optional status file (`status/<job>.json`: ok, failed or skipped, a summary, the finish time). "Skipped: drive not connected" counts as healthy until the drive has been away too long.
 - **Alerts:** a notification when a job turns bad, a reminder at most once a day while it stays bad, and silence otherwise.
 - **Bookkeeping:** Mac Hub's own two processes get rows in `jobs.md`.
+- **Built 2026-12-11, with these choices:**
+  - The list stays in the owner's private notes, not this public repo; its path is the `jobsFile` setting. Each row gets a "Mac Hub checks" column of short code spans (`launchd`, `claude`, `fresh`, `status`), so people and agents keep editing one Markdown file. A "Not watched" section holds jobs left alone on purpose.
+  - Unlisted jobs: third-party plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`, and enabled repeating Claude tasks. One-time and paused Claude tasks are ignored unless a row names them.
+  - Claude runs: a slot counts as missed 3 hours after its cron time; a run that ended in an error (`errorAt`) or made no progress for 2 hours is bad. Session records are read only when they change.
+  - Time-based checks wait 30 minutes after a wake. More than 3 alerts from one check become one.
+  - Alerts go through the alerts folder, so they share Recent Alerts and history. `MacHub --jobs` prints the same check for agents.
 
 ## Milestones
 
@@ -128,5 +134,5 @@ Each one ends with something to try.
 1. **Keep-awake helper, menu switch with helper health, starts at login.** Try it: on the charger, close the lid, and a Claude session keeps working with the screen dark; unplug, and it sleeps; plug back in with the lid closed. Then live with it for a few days.
 2. **Diagnostics recorder.** Try it: sleep and wake, a restart, and a USB stick plugged in with the lid closed, ejected cleanly, then pulled out. Then read the timeline.
 3. **Clickable alerts**, and the brain follow-up switched to them. Built 2026-12-10, with an app icon (`scripts/make-icon.swift`; Dan picked the pulse version).
-4. **Job watcher**, with alerts only when something's wrong.
+4. **Job watcher**, with alerts only when something's wrong. Built 2026-12-11 ([JOBS.md](JOBS.md)).
 5. **Later, each asked about first:** a hub window (Dan has many ideas for it), phone pushes, Time Machine and Backblaze checks, drive free space and SMART.
