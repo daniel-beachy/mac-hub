@@ -128,6 +128,11 @@ final class Recorder {
         if !kind.isChatty { onChange?() }
     }
 
+    /// For other parts of the app, such as alerts, to add to the record.
+    func note(_ kind: EventKind, _ summary: String, _ details: Details = [:]) {
+        record(kind, summary, details)
+    }
+
     private func setMeta(_ key: String, _ value: String?) {
         try? store?.setMeta(key, value)
     }
@@ -574,6 +579,10 @@ final class Recorder {
         guard let store else { return [] }
         let events = (try? store.events(from: Date().addingTimeInterval(-7 * 86400), newestFirst: true)) ?? []
         return Array(events.filter { !$0.kind.isChatty }.prefix(limit))
+    }
+
+    func recent(_ kind: EventKind, limit: Int) -> [RecordedEvent] {
+        (try? store?.events(from: .distantPast, kinds: [kind], limit: limit, newestFirst: true)) ?? []
     }
 
     var recordingSince: Date? { store?.firstEventDate }

@@ -60,7 +60,8 @@ One row per thing that happened.
 | `install` | An entry from `InstallHistory.plist`, dated when it installed | `name`, `version`, `installer` |
 | `report` | A new diagnostic report; a copy is in `reports/` | `file`, `folder` |
 | `gap` | No heartbeat for over 3 minutes with no sleep: a hang | `from` |
-| `warning` | Awake on battery with the lid closed for over a minute | `since` |
+| `alert` | A job's alert was shown ([ALERTS.md](ALERTS.md)) | `title`, `summary`, `link`, `source`, `file` (its name in `alerts/sent/`), `shown` (false if notifications were off) |
+| `warning` | Awake on battery with the lid closed for over a minute; an alert file that was rejected or couldn't be moved; an alert macOS refused to show | `since`, `file`, `reason` |
 
 ### `heartbeats`
 

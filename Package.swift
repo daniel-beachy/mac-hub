@@ -16,8 +16,11 @@ let package = Package(
         .executableTarget(name: "MacHubAwake", dependencies: ["KeepAwakeKit"]),
         // The diagnostics recorder's database and pure logic. Never linked into the helper.
         .target(name: "RecorderKit", linkerSettings: [.linkedLibrary("sqlite3")]),
-        .executableTarget(name: "MacHub", dependencies: ["KeepAwakeKit", "RecorderKit"]),
+        // Clickable alerts: the file format and the alert folder. Never linked into the helper.
+        .target(name: "AlertKit"),
+        .executableTarget(name: "MacHub", dependencies: ["KeepAwakeKit", "RecorderKit", "AlertKit"]),
         .testTarget(name: "KeepAwakeKitTests", dependencies: ["KeepAwakeKit"]),
         .testTarget(name: "RecorderKitTests", dependencies: ["RecorderKit"]),
+        .testTarget(name: "AlertKitTests", dependencies: ["AlertKit"]),
     ]
 )

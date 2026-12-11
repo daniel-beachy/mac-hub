@@ -2,7 +2,7 @@
 
 A small native macOS menu bar app, written in Swift with Apple's frameworks only. There is no other runtime, web view or local server.
 
-It keeps a MacBook awake with the lid closed while it's on the charger, with the screen off. On battery, a closed lid sleeps normally. It also records what the Mac does (sleep, wake, lid, power, heat, drives, restarts and their causes) into a local SQLite database; see [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md). Later milestones add clickable alerts dropped by other jobs and a watcher for the Mac's background jobs. See [docs/PLAN.md](docs/PLAN.md).
+It keeps a MacBook awake with the lid closed while it's on the charger, with the screen off. On battery, a closed lid sleeps normally. It also records what the Mac does (sleep, wake, lid, power, heat, drives, restarts and their causes) into a local SQLite database; see [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md). Other jobs can show clickable notifications through it by dropping a small JSON file in a folder; see [docs/ALERTS.md](docs/ALERTS.md). A later milestone adds a watcher for the Mac's background jobs. See [docs/PLAN.md](docs/PLAN.md).
 
 ## How keep-awake works
 
@@ -28,6 +28,10 @@ The menu app records from its first launch and keeps everything: sleep and wake 
 
 launchd runs the menu app as a second launch agent, so it starts at login and is relaunched after a crash, but not after Quit. Its Recent Events submenu and Copy Timeline for Claude item show what it saw; `MacHub --timeline [hours]` prints the same text.
 
+## Alerts
+
+A job writes `{"title": …, "summary": …, "link": …, "source": …}` into `~/Library/Application Support/MacHub/alerts/`, or runs `MacHub --alert --title …`. Mac Hub picks the file up within a second and shows a macOS notification; clicking it opens the link (`claude:`, `https:` or `obsidian:` only). Each file then moves to `sent/`, or to `rejected/` with a reason. The menu's Recent Alerts submenu lists the last ten. Details: [docs/ALERTS.md](docs/ALERTS.md).
+
 The menu bar icon:
 
 | Icon | Meaning |
@@ -41,7 +45,7 @@ The menu bar icon:
 Requirements: macOS 14 or later and Xcode (Swift 6).
 
 ```bash
-swift test                       # unit tests: keep-awake policy, health checks, recorder
+swift test                       # unit tests: keep-awake policy, health checks, recorder, alerts
 scripts/build-app.sh --install   # build, sign, install to ~/Applications, (re)start
 ```
 
@@ -52,7 +56,7 @@ The script signs with the first "Apple Development" identity in the keychain, or
 | What | Where |
 |---|---|
 | App | `~/Applications/Mac Hub.app` (the helper and its launchd plist are inside the bundle) |
-| Data | `~/Library/Application Support/MacHub/`: `recorder.sqlite`, `powerlogs/`, `reports/`, and `awake-state.json` (the helper's state) |
+| Data | `~/Library/Application Support/MacHub/`: `recorder.sqlite`, `powerlogs/`, `reports/`, `alerts/`, and `awake-state.json` (the helper's state) |
 | Switch | `defaults read io.github.daniel-beachy.machub keepAwakeEnabled` |
 | Logs | `log show --last 1h --predicate 'subsystem == "io.github.daniel-beachy.machub"'` |
 | Watched drives | `defaults write io.github.daniel-beachy.machub watchedDrives -array "Drive Name"` |

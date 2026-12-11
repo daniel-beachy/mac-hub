@@ -1,6 +1,6 @@
 # Mac Hub plan
 
-Design agreed 2026-12-10, after the lid test. Milestones 1 (keep-awake) and 2 (diagnostics recorder) are built and installed.
+Design agreed 2026-12-10, after the lid test. Milestones 1 (keep-awake), 2 (diagnostics recorder) and 3 (clickable alerts, [ALERTS.md](ALERTS.md)) are built and installed. Switching the brain follow-up to alerts waits for its owner's OK.
 
 Mac Hub is a native macOS menu bar app, in Swift with Apple's frameworks only. It keeps the Mac awake with the lid closed while plugged in, records what the Mac does, shows clickable alerts that jobs drop in a folder, and watches the Mac's background jobs.
 

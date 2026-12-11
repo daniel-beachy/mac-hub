@@ -1,3 +1,4 @@
+import AlertKit
 import AppKit
 import KeepAwakeKit
 import notify
@@ -18,12 +19,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var menuIsOpen = false
     private var live: LiveItems?
     let recorder = Recorder()
+    private lazy var alerts = AlertCenter(recorder: recorder)
 
     /// The menu lines that change while the menu is open, so they can be updated in place.
     private struct LiveItems {
         let toggle, summary, conditions, helper: NSMenuItem
         let detail: NSMenuItem?
         let shape: String
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        alerts.becomeNotificationDelegate()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -49,16 +55,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         registerHelper()
         recorder.onChange = { [weak self] in self?.refresh() }
+        alerts.onChange = { [weak self] in self?.refresh() }
         if setUpMenuAgent() {
             // launchd is starting its own copy, which will quit this one. Record only
             // if that doesn't happen.
             DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
                 guard let self, self.recorder.store == nil else { return }
                 self.log.notice("The launchd copy didn't start; recording from this one")
-                self.recorder.start()
+                self.startRecording()
             }
         } else {
-            recorder.start()
+            startRecording()
         }
 
         notify_register_dispatch(MacHubIDs.helperStateChangedNotification, &helperStateToken, .main) { _ in
@@ -85,6 +92,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: Setup
+
+    /// Only the copy that stays running records and shows alerts.
+    private func startRecording() {
+        recorder.start()
+        alerts.start()
+    }
 
     private func otherInstances() -> [NSRunningApplication] {
         NSRunningApplication.runningApplications(withBundleIdentifier: MacHubIDs.bundleID).filter {
@@ -171,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        alerts.checkPermission()
         let status = currentStatus()
         buildMenu(status)
         applyIcon(status)
@@ -232,6 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         addRecorderItems()
+        addAlertItems()
 
         let folder = NSMenuItem(title: "Open Data Folder", action: #selector(openDataFolder), keyEquivalent: "")
         folder.target = self
@@ -282,6 +297,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func addAlertItems() {
+        let recent = NSMenuItem(title: "Recent Alerts", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        let events = recorder.recent(.alert, limit: 10)
+        if events.isEmpty { submenu.addItem(info("No alerts yet")) }
+        for event in events {
+            let title = event.details["title"]?.string ?? event.summary
+            let source = event.details["source"]?.string.map { "\($0): " } ?? ""
+            var text = "\(Self.when(event.at))   \(source)\(title)"
+            if text.count > 90 { text = String(text.prefix(88)) + "…" }
+            let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            item.toolTip = [title, event.details["summary"]?.string].compactMap { $0 }.joined(separator: "\n")
+            if let link = event.details["link"]?.string {
+                item.action = #selector(openAlertLink(_:))
+                item.target = self
+                item.representedObject = link
+            } else {
+                item.isEnabled = false
+            }
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        let test = NSMenuItem(title: "Send a Test Alert", action: #selector(sendTestAlert), keyEquivalent: "")
+        test.target = self
+        test.isEnabled = alerts.started && alerts.startError == nil
+        submenu.addItem(test)
+        let folder = NSMenuItem(title: "Open Alerts Folder", action: #selector(openAlertsFolder), keyEquivalent: "")
+        folder.target = self
+        submenu.addItem(folder)
+        recent.submenu = submenu
+        menu.addItem(recent)
+
+        if let error = alerts.startError {
+            let item = info("Alerts aren't running: \(error)")
+            item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+            menu.addItem(item)
+        } else if alerts.notificationsOff {
+            let item = NSMenuItem(title: "Turn On Notifications for Mac Hub…",
+                                  action: #selector(openNotificationSettings), keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+            item.toolTip = "Alerts still arrive and are listed under Recent Alerts, but no banners show."
+            menu.addItem(item)
+        }
+    }
+
     private static func when(_ date: Date) -> String {
         Calendar.current.isDateInToday(date)
             ? date.formatted(date: .omitted, time: .shortened)
@@ -326,6 +388,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         log.notice("Copied the timeline (\(text.count) characters)")
+    }
+
+    @objc private func openAlertLink(_ sender: NSMenuItem) {
+        guard let link = sender.representedObject as? String else { return }
+        AlertCenter.openLink(link)
+    }
+
+    @objc private func sendTestAlert() {
+        alerts.sendTestAlert()
+    }
+
+    @objc private func openAlertsFolder() {
+        try? alerts.inbox.ensureFolders()
+        NSWorkspace.shared.open(AlertCenter.folder)
+    }
+
+    @objc private func openNotificationSettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(MacHubIDs.bundleID)")!
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func retryHelperRegistration() {
