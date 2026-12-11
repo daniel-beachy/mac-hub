@@ -1,6 +1,6 @@
 # Mac Hub plan
 
-Design agreed 2026-12-10, after the lid test. Milestone 1 (keep-awake) is built and installed; Dan is trying it.
+Design agreed 2026-12-10, after the lid test. Milestones 1 (keep-awake) and 2 (diagnostics recorder) are built and installed.
 
 Mac Hub is a native macOS menu bar app, in Swift with Apple's frameworks only. It keeps the Mac awake with the lid closed while plugged in, records what the Mac does, shows clickable alerts that jobs drop in a folder, and watches the Mac's background jobs.
 
@@ -50,7 +50,7 @@ What this means for the design:
 
 - **One app, two processes.** `Mac Hub.app` lives in `~/Applications`:
   1. **The keep-awake helper:** small, with no database, no UI and no dependency on the rest of the code. launchd starts it at login and restarts it if it exits. It reads one on/off switch and nothing else.
-  2. **The menu bar app:** the switch, status, the diagnostics recorder, the alert watcher and the job watcher. In milestone 1 it is a plain login item, since keep-awake doesn't depend on it. Relaunching it after a crash (but not after Quit) comes with the recorder in milestone 2, when its uptime starts to matter.
+  2. **The menu bar app:** the switch, status, the diagnostics recorder, the alert watcher and the job watcher. Since milestone 2 it runs as its own launch agent (`KeepAlive` on unsuccessful exit): launchd starts it at login and relaunches it after a crash, but not after Quit. Opening it by hand reloads the agent and hands over to launchd's copy. The "Start at Login" menu item went away with this; turning it off is done in System Settings.
 - **The menu, in order:**
   1. The switch ("Keep awake with lid closed on power").
   2. A status line ("On power · lid closed · awake 2 h").
@@ -94,7 +94,8 @@ Recording starts the first time the app launches. When in doubt, keep it.
 | Heat | Thermal state changes (`ProcessInfo`), and the battery temperature with each heartbeat (`AppleSmartBattery` `Temperature` in the IORegistry, readable without admin; 30.5 °C on the first check). CPU and GPU temperatures in °C need a private sensor API, so ask Dan first. Dan wants heat as a chart in the later hub window. |
 | Also | Battery health once a day, network changes, screen lock and unlock |
 
-- **For Claude later:** `docs/DIAGNOSTICS.md` will describe the tables and give ready-made `sqlite3` queries, and the "Copy timeline for Claude" menu item copies the last 24 hours as plain text.
+- **For Claude:** `docs/DIAGNOSTICS.md` describes the tables and gives ready-made `sqlite3` queries. The "Copy Timeline for Claude" menu item copies the last 24 hours as plain text, and `MacHub --timeline [hours]` prints it.
+- **Before login:** nothing runs. With FileVault on, a Mac that restarts on its own (a crash, a panic) waits at the unlock screen until someone types the password, so neither Mac Hub nor Claude can come back by itself. Considered 2026-12-10: there is no fix short of turning FileVault off for automatic login. The boot line explains such restarts afterwards.
 
 ## 3. Clickable alerts
 

@@ -1,0 +1,144 @@
+# Mac Hub diagnostics
+
+Mac Hub's menu app records what the Mac does, from its first launch, and keeps all of it. This page is for whoever reads the data later, person or Claude.
+
+## Quick start
+
+- **Menu:** Recent Events shows the latest non-chatty events and the previous shutdown's cause. Copy Timeline for Claude copies the last 24 hours as plain text.
+- **Command line:** prints the same timeline for the last N hours (default 24):
+
+  ```bash
+  ~/Applications/Mac\ Hub.app/Contents/MacOS/MacHub --timeline 48
+  ```
+
+- **SQL:** `sqlite3 ~/Library/Application\ Support/MacHub/recorder.sqlite`. Times are Unix seconds in `at`; read them with `datetime(at, 'unixepoch', 'localtime')`.
+
+## Where things are
+
+Everything is in `~/Library/Application Support/MacHub/`:
+
+| Path | What |
+|---|---|
+| `recorder.sqlite` | The database (WAL mode, so `-wal` and `-shm` files sit beside it) |
+| `powerlogs/*.asl.lzfse` | Compressed copies of powerd's daily logs from `/var/log/powermanagement`, which macOS deletes after about a week. Decompress with `compression_tool -decode -i <file> -o out.asl` and read with `syslog -f out.asl` |
+| `reports/` | Copies of crash, hang, panic and shutdown-stall reports from both `DiagnosticReports` folders |
+| `awake-state.json` | The keep-awake helper's current state |
+
+## Tables
+
+### `events`
+
+One row per thing that happened.
+
+| Column | Meaning |
+|---|---|
+| `at` | When (Unix seconds) |
+| `boot` | The boot it happened in: `kern.boottime` in Unix seconds |
+| `kind` | See below |
+| `summary` | One plain sentence |
+| `details` | JSON; query with `json_extract(details, '$.key')` |
+
+| `kind` | When | Useful details |
+|---|---|---|
+| `boot` | First recorder start after a boot, dated at the boot time. The summary says how the previous boot ended | `cause` (normal, update, panic, watchdog, unexpected, unknown), `headline`, `shutdown_reason`, `last_heartbeat`, `power_off_at`, `apps`, `drives` |
+| `recorder_start` | Every start of the menu app | `model`, `macos`, `pid` |
+| `power_off` | macOS announced a restart, shutdown or logout | `apps`, `drives` |
+| `sleep` | Going to sleep | `last_sleep_reason`, `power`, `lid_closed` |
+| `wake` | Woke, into a dark or full wake | `wake_reason`, `wake_type`, `capabilities` (15 full, 9 dark) |
+| `capability` | Dark wake ↔ full wake without a sleep, such as a closed lid on power | `capabilities`, `from` |
+| `lid` | Lid opened or closed | `power` |
+| `display` | Display on or off | |
+| `screen_lock` | Locked or unlocked | |
+| `power` | Charger plugged or unplugged, or a different charger | `charger_watts`, `charger_name`, `charge`, `lid_closed` |
+| `keep_awake` | The helper took or let go of its hold | `reason`, `power`, `thermal` |
+| `assertions` | Who holds the Mac awake: at start, each sleep, each wake, and every 15 minutes when it changed | `holders` (process: type "name"), `reason` |
+| `thermal` | macOS's thermal state changed | `state`, `battery_temp_c` |
+| `battery` | Once a day | `CycleCount`, `AppleRawMaxCapacity`, `DesignCapacity`, ... |
+| `app_launch`, `app_quit` | Regular apps opened and quit | `bundle_id`, `pid` |
+| `drive` | Disks and volumes appearing, mounting, unmounting and disappearing (external and disk images only) | `change`, `cause` (eject, sleep, shutdown), `verdict` (clean eject, yanked, lost during sleep, ...), `name`, `volume_uuid`, `watched` |
+| `network` | Online or offline, and over what | `interfaces`, `expensive` |
+| `install` | An entry from `InstallHistory.plist`, dated when it installed | `name`, `version`, `installer` |
+| `report` | A new diagnostic report; a copy is in `reports/` | `file`, `folder` |
+| `gap` | No heartbeat for over 3 minutes with no sleep: a hang | `from` |
+| `warning` | Awake on battery with the lid closed for over a minute | `since` |
+
+### `heartbeats`
+
+One row a minute while the Mac is awake: `power`, `charge` (%), `charging`, `battery_temp_c`, `thermal`, `lid_closed`, `capabilities`, `holding` (the keep-awake hold). Gaps between rows are sleep, or a hang if no `sleep` event explains them.
+
+### `log_lines`
+
+Lines copied from the unified log every 5 minutes: powerd's `sleepWake` category (every sleep, dark wake and full wake, with the reason) and Mac Hub's own log.
+
+### `meta`
+
+Bookkeeping: the current `boot`, the log cursor, when reports and installs were last checked, and the apps and drives open at the last update (used to describe a shutdown afterwards).
+
+## Settings
+
+Kept in the app's preferences, not in the repo:
+
+```bash
+defaults write io.github.daniel-beachy.machub watchedDrives -array "Drive Name"
+```
+
+Watched drives are flagged in `drive` events. The recorder reads the list when it starts.
+
+## Queries
+
+How did the Mac end each boot?
+
+```sql
+SELECT datetime(at,'unixepoch','localtime') AS booted, json_extract(details,'$.cause') AS cause, summary
+FROM events WHERE kind = 'boot' ORDER BY at;
+```
+
+Every sleep and wake today, with reasons:
+
+```sql
+SELECT datetime(at,'unixepoch','localtime'), kind, summary FROM events
+WHERE kind IN ('sleep','wake','capability','lid','power','keep_awake')
+  AND at > strftime('%s','now','localtime','start of day','utc') ORDER BY at;
+```
+
+Everything that happened to a drive:
+
+```sql
+SELECT datetime(at,'unixepoch','localtime'), summary FROM events
+WHERE kind = 'drive' AND json_extract(details,'$.name') = 'Drive Name' ORDER BY at;
+```
+
+Drives that were yanked or lost while mounted:
+
+```sql
+SELECT datetime(at,'unixepoch','localtime'), summary FROM events
+WHERE kind = 'drive' AND json_extract(details,'$.verdict') IN ('yanked','lost during sleep','lost during shutdown');
+```
+
+Battery temperature per hour (for a heat chart):
+
+```sql
+SELECT strftime('%Y-%m-%d %H:00', at, 'unixepoch', 'localtime') AS hour,
+       round(avg(battery_temp_c),1) AS avg_c, round(max(battery_temp_c),1) AS max_c
+FROM heartbeats GROUP BY hour ORDER BY hour;
+```
+
+Hangs (silences with no sleep):
+
+```sql
+SELECT datetime(at,'unixepoch','localtime'), summary FROM events WHERE kind = 'gap';
+```
+
+powerd's own words around a moment:
+
+```sql
+SELECT datetime(at,'unixepoch','localtime'), message FROM log_lines
+WHERE at BETWEEN strftime('%s','2026-01-01 03:00','utc') AND strftime('%s','2026-01-01 04:00','utc') ORDER BY at;
+```
+
+## What it can't see
+
+- Anything before Mac Hub first started, except powerd's logs and reports macOS still had then.
+- Anything before login after a restart: with FileVault on, the Mac waits at the unlock screen and no app runs.
+- CPU and GPU temperatures in °C (private API; not used).
+- Who asked for an unmount. Causes are inferred from timing: around sleep, during shutdown, or otherwise an eject.

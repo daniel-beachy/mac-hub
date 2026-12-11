@@ -14,7 +14,10 @@ let package = Package(
         // nothing the helper links against can break it.
         .target(name: "KeepAwakeKit"),
         .executableTarget(name: "MacHubAwake", dependencies: ["KeepAwakeKit"]),
-        .executableTarget(name: "MacHub", dependencies: ["KeepAwakeKit"]),
+        // The diagnostics recorder's database and pure logic. Never linked into the helper.
+        .target(name: "RecorderKit", linkerSettings: [.linkedLibrary("sqlite3")]),
+        .executableTarget(name: "MacHub", dependencies: ["KeepAwakeKit", "RecorderKit"]),
         .testTarget(name: "KeepAwakeKitTests", dependencies: ["KeepAwakeKit"]),
+        .testTarget(name: "RecorderKitTests", dependencies: ["RecorderKit"]),
     ]
 )

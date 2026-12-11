@@ -2,6 +2,7 @@ import AppKit
 import KeepAwakeKit
 import notify
 import os
+import RecorderKit
 import ServiceManagement
 
 @MainActor
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastIcon: KeepAwakeStatus.Icon?
     private var menuIsOpen = false
     private var live: LiveItems?
+    let recorder = Recorder()
 
     /// The menu lines that change while the menu is open, so they can be updated in place.
     private struct LiveItems {
@@ -25,7 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if anotherInstanceIsRunning() {
+        let others = otherInstances()
+        if isLaunchdInstance {
+            // A copy opened by hand hands over to the one launchd looks after.
+            others.forEach { $0.terminate() }
+        } else if !others.isEmpty {
             log.notice("Mac Hub is already running; quitting this copy")
             NSApp.terminate(nil)
             return
@@ -42,7 +48,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = item
 
         registerHelper()
-        registerLoginItemOnFirstLaunch()
+        recorder.onChange = { [weak self] in self?.refresh() }
+        if setUpMenuAgent() {
+            // launchd is starting its own copy, which will quit this one. Record only
+            // if that doesn't happen.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+                guard let self, self.recorder.store == nil else { return }
+                self.log.notice("The launchd copy didn't start; recording from this one")
+                self.recorder.start()
+            }
+        } else {
+            recorder.start()
+        }
 
         notify_register_dispatch(MacHubIDs.helperStateChangedNotification, &helperStateToken, .main) { _ in
             MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.refresh() }
@@ -69,11 +86,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Setup
 
-    private func anotherInstanceIsRunning() -> Bool {
-        NSRunningApplication.runningApplications(withBundleIdentifier: MacHubIDs.bundleID).contains {
+    private func otherInstances() -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: MacHubIDs.bundleID).filter {
             $0 != NSRunningApplication.current
                 && $0.executableURL?.lastPathComponent == MacHubIDs.appExecutableName
         }
+    }
+
+    /// launchd sets XPC_SERVICE_NAME to the job's label.
+    private var isLaunchdInstance: Bool {
+        ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == MacHubIDs.menuAgentLabel
     }
 
     /// The helper is the point of the app, so it is always registered.
@@ -90,16 +112,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Starts at login by default, but only switched on once: after that the menu
-    /// item (or System Settings) is the user's choice.
-    private func registerLoginItemOnFirstLaunch() {
-        let key = "didRegisterLoginItemOnce"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
+    /// The menu app runs as a launch agent: launchd starts it at login and relaunches
+    /// it after a crash, but not after Quit. When this copy was opened by hand, it
+    /// (re)loads the agent so launchd starts the copy it looks after, and returns true.
+    private func setUpMenuAgent() -> Bool {
+        // Milestone 1 used a plain login item; the agent replaces it.
+        if SMAppService.mainApp.status == .enabled {
+            try? SMAppService.mainApp.unregister()
+        }
+        guard !isLaunchdInstance else { return false }
+        let agent = SMAppService.agent(plistName: MacHubIDs.menuAgentPlistName)
         do {
-            try SMAppService.mainApp.register()
-            UserDefaults.standard.set(true, forKey: key)
+            if agent.status == .enabled { try agent.unregister() }
+            try agent.register()
+            log.notice("Loaded the menu app's launch agent; handing over to launchd's copy")
+            return true
         } catch {
-            log.error("Couldn't add Mac Hub to login items: \(error.localizedDescription, privacy: .public)")
+            log.error("Couldn't load the menu app's launch agent: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 
@@ -201,10 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
-        let login = NSMenuItem(title: "Start Mac Hub at Login", action: #selector(toggleLoginItem(_:)), keyEquivalent: "")
-        login.target = self
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
+        addRecorderItems()
 
         let folder = NSMenuItem(title: "Open Data Folder", action: #selector(openDataFolder), keyEquivalent: "")
         folder.target = self
@@ -216,8 +243,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(about)
         let quit = NSMenuItem(title: "Quit Mac Hub", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
-        quit.toolTip = "Keep-awake keeps working while the menu is closed."
+        quit.toolTip = "Mac Hub starts again at the next login. Keep-awake keeps working meanwhile."
         menu.addItem(quit)
+    }
+
+    private func addRecorderItems() {
+        let recent = NSMenuItem(title: "Recent Events", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        if let previous = recorder.previousShutdown {
+            submenu.addItem(info("Previous shutdown: \(previous)"))
+            submenu.addItem(.separator())
+        }
+        let events = recorder.recentEvents(limit: 20)
+        if events.isEmpty { submenu.addItem(info("Nothing recorded yet")) }
+        for event in events {
+            let text = "\(Self.when(event.at))   \(event.summary)"
+            let item = info(text.count > 110 ? String(text.prefix(108)) + "…" : text)
+            item.toolTip = event.summary
+            submenu.addItem(item)
+        }
+        recent.submenu = submenu
+        menu.addItem(recent)
+
+        let copy = NSMenuItem(title: "Copy Timeline for Claude", action: #selector(copyTimeline), keyEquivalent: "")
+        copy.target = self
+        copy.toolTip = "Copies the last 24 hours as plain text."
+        menu.addItem(copy)
+
+        if let error = recorder.startError {
+            let item = info("Recorder isn't running: \(error)")
+            item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+            menu.addItem(item)
+        } else {
+            let size = ByteCountFormatter.string(fromByteCount: recorder.sizeOnDisk, countStyle: .file)
+            let since = recorder.recordingSince.map { ", recording since \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""
+            menu.addItem(info("Recorder: \(size)\(since)"))
+        }
+    }
+
+    private static func when(_ date: Date) -> String {
+        Calendar.current.isDateInToday(date)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 
     private func info(_ title: String) -> NSMenuItem {
@@ -253,16 +321,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.refresh() }
     }
 
-    @objc private func toggleLoginItem(_ sender: NSMenuItem) {
-        do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
-        } catch {
-            showError("Couldn't change the login item", error)
-        }
+    @objc private func copyTimeline() {
+        let text = recorder.timeline(hours: 24)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        log.notice("Copied the timeline (\(text.count) characters)")
     }
 
     @objc private func retryHelperRegistration() {

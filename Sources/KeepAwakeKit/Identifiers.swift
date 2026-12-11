@@ -7,6 +7,10 @@ public enum MacHubIDs {
     public static let helperPlistName = "io.github.daniel-beachy.machub.awake.plist"
     public static let helperExecutableName = "MacHubAwake"
     public static let appExecutableName = "MacHub"
+    /// The menu app runs as its own launch agent so launchd relaunches it after a crash
+    /// (not after Quit).
+    public static let menuAgentLabel = "io.github.daniel-beachy.machub.menu"
+    public static let menuAgentPlistName = "io.github.daniel-beachy.machub.menu.plist"
     public static let logSubsystem = "io.github.daniel-beachy.machub"
 
     /// Darwin notifications (no payload) between the two processes.
