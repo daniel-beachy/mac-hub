@@ -91,7 +91,7 @@ Recording starts the first time the app launches. When in doubt, keep it.
 | Apps opened and quit | `NSWorkspace` launch and terminate notifications |
 | Drives | DiskArbitration: appeared, mounted, unmounted, ejected, disappeared, plus who asked for an unmount. Each event is classified as a clean eject, yanked, or unmounted by sleep or shutdown. Watched drives are flagged. |
 | Heartbeat | One row a minute. A gap without a sleep event means a hang, a crash or power loss. |
-| Heat | Thermal state changes (`ProcessInfo`), and the battery temperature with each heartbeat (`AppleSmartBattery` `Temperature` in the IORegistry, readable without admin; 30.5 °C on the first check). CPU and GPU temperatures in °C need a private sensor API, so ask Dan first. Dan wants heat as a chart in the later hub window. |
+| Heat | Thermal state changes (`ProcessInfo`), and the battery temperature with each heartbeat (`AppleSmartBattery` `Temperature` in the IORegistry, readable without admin; 30.5 °C on the first check). CPU and GPU temperatures in °C need a private sensor API, so ask Dan first. A heat chart is one of Dan's many ideas for a later hub window, not what the window is built around. |
 | Also | Battery health once a day, network changes, screen lock and unlock |
 
 - **For Claude:** `docs/DIAGNOSTICS.md` describes the tables and gives ready-made `sqlite3` queries. The "Copy Timeline for Claude" menu item copies the last 24 hours as plain text, and `MacHub --timeline [hours]` prints it.
@@ -107,6 +107,7 @@ Recording starts the first time the app launches. When in doubt, keep it.
 
 - A folder watcher (not polling) picks the file up within a second, and Mac Hub posts a macOS notification. Clicking it opens the link.
 - Any link an app on the Mac can open (Dan, 2026-12-10: other hubs may want their own links later). A link nothing opens is rejected.
+- **Still open (Dan, 2026-12-11):** whether every hub sends its notifications through Mac Hub or keeps its own. Watch how it goes before deciding.
 - Each processed file moves to `alerts/sent/`, or to `alerts/rejected/` with a reason. Nothing is deleted.
 - **First user:** the brain follow-up task. Changing that standing task needs its owner's OK, in milestone 3.
 
@@ -126,6 +127,6 @@ Each one ends with something to try.
 
 1. **Keep-awake helper, menu switch with helper health, starts at login.** Try it: on the charger, close the lid, and a Claude session keeps working with the screen dark; unplug, and it sleeps; plug back in with the lid closed. Then live with it for a few days.
 2. **Diagnostics recorder.** Try it: sleep and wake, a restart, and a USB stick plugged in with the lid closed, ejected cleanly, then pulled out. Then read the timeline.
-3. **Clickable alerts**, and the brain follow-up switched to them. Built 2026-12-10, with an app icon (`scripts/make-icon.swift`).
+3. **Clickable alerts**, and the brain follow-up switched to them. Built 2026-12-10, with an app icon (`scripts/make-icon.swift`; Dan picked the pulse version).
 4. **Job watcher**, with alerts only when something's wrong.
-5. **Later, each asked about first:** a hub window, phone pushes, Time Machine and Backblaze checks, drive free space and SMART.
+5. **Later, each asked about first:** a hub window (Dan has many ideas for it), phone pushes, Time Machine and Backblaze checks, drive free space and SMART.
