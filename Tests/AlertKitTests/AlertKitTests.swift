@@ -43,18 +43,24 @@ private func setDates(_ url: URL, _ date: Date) throws {
         #expect(throws: AlertError.notJSON) { try AlertFormat.parse(Data()) }
     }
 
-    @Test func onlyAllowedLinksPass() throws {
+    @Test func anyRealLinkPasses() throws {
         #expect(try AlertFormat.validateLink("https://example.com/x").host == "example.com")
+        #expect(try AlertFormat.validateLink("http://localhost:8080/review").port == 8080)
         #expect(try AlertFormat.validateLink("obsidian://open?vault=v&file=f").scheme == "obsidian")
         #expect(try AlertFormat.validateLink("claude://claude.ai/x").scheme == "claude")
-        #expect(throws: AlertError.linkNotAllowed(scheme: "file")) { try AlertFormat.validateLink("file:///etc/passwd") }
-        #expect(throws: AlertError.linkNotAllowed(scheme: "http")) { try AlertFormat.validateLink("http://example.com") }
-        #expect(throws: AlertError.linkNotAllowed(scheme: "javascript")) { try AlertFormat.validateLink("javascript:alert(1)") }
+        #expect(try AlertFormat.validateLink("file:///tmp/report.txt").isFileURL)
+        #expect(try AlertFormat.validateLink("financehub://alerts").scheme == "financehub")
         #expect(throws: AlertError.badLink("https:nothing")) { try AlertFormat.validateLink("https:nothing") }
         #expect(throws: AlertError.badLink("not a link")) { try AlertFormat.validateLink("not a link") }
-        #expect(throws: AlertError.linkNotAllowed(scheme: "ssh")) {
-            try AlertFormat.parse(json(#"{"title": "x", "link": "ssh://host"}"#))
+        #expect(throws: AlertError.badLink("/just/a/path")) {
+            try AlertFormat.parse(json(#"{"title": "x", "link": "/just/a/path"}"#))
         }
+    }
+
+    @Test func slugSourcesReadNicely() {
+        #expect(AlertFormat.displaySource("brain-follow-up") == "Brain follow up")
+        #expect(AlertFormat.displaySource("finance_hub") == "Finance hub")
+        #expect(AlertFormat.displaySource("Finance Hub") == "Finance Hub")
     }
 
     @Test func longTextIsClippedNotRejected() throws {
@@ -117,9 +123,9 @@ private func setDates(_ url: URL, _ date: Date) throws {
     @Test func completeButWrongFilesAreRejectedAtOnce() throws {
         let inbox = try tempInbox()
         let url = inbox.folder.appending(path: "bad.json")
-        try json(#"{"title": "x", "link": "file:///tmp"}"#).write(to: url)
+        try json(#"{"title": "x", "link": "not a link"}"#).write(to: url)
         guard case .reject(let reason) = inbox.read(url) else { Issue.record("expected a rejection"); return }
-        #expect(reason.contains("file:"))
+        #expect(reason.contains("not a link"))
         let txt = inbox.folder.appending(path: "note.txt")
         try json(#"{"title": "x"}"#).write(to: txt)
         #expect(inbox.read(txt) == .reject("Only .json files are read from the alerts folder."))

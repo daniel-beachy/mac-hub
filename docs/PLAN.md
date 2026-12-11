@@ -1,6 +1,6 @@
 # Mac Hub plan
 
-Design agreed 2026-12-10, after the lid test. Milestones 1 (keep-awake), 2 (diagnostics recorder) and 3 (clickable alerts, [ALERTS.md](ALERTS.md)) are built and installed. Switching the brain follow-up to alerts waits for its owner's OK.
+Design agreed 2026-12-10, after the lid test. Milestones 1 (keep-awake), 2 (diagnostics recorder) and 3 (clickable alerts, [ALERTS.md](ALERTS.md)) are built and installed. The brain follow-up sends its alerts through it since 2026-12-10.
 
 Mac Hub is a native macOS menu bar app, in Swift with Apple's frameworks only. It keeps the Mac awake with the lid closed while plugged in, records what the Mac does, shows clickable alerts that jobs drop in a folder, and watches the Mac's background jobs.
 
@@ -106,7 +106,7 @@ Recording starts the first time the app launches. When in doubt, keep it.
   ```
 
 - A folder watcher (not polling) picks the file up within a second, and Mac Hub posts a macOS notification. Clicking it opens the link.
-- Links are limited to `claude:`, `https:` and `obsidian:`.
+- Any link an app on the Mac can open (Dan, 2026-12-10: other hubs may want their own links later). A link nothing opens is rejected.
 - Each processed file moves to `alerts/sent/`, or to `alerts/rejected/` with a reason. Nothing is deleted.
 - **First user:** the brain follow-up task. Changing that standing task needs its owner's OK, in milestone 3.
 
@@ -126,6 +126,6 @@ Each one ends with something to try.
 
 1. **Keep-awake helper, menu switch with helper health, starts at login.** Try it: on the charger, close the lid, and a Claude session keeps working with the screen dark; unplug, and it sleeps; plug back in with the lid closed. Then live with it for a few days.
 2. **Diagnostics recorder.** Try it: sleep and wake, a restart, and a USB stick plugged in with the lid closed, ejected cleanly, then pulled out. Then read the timeline.
-3. **Clickable alerts**, and the brain follow-up switched to them.
+3. **Clickable alerts**, and the brain follow-up switched to them. Built 2026-12-10, with an app icon (`scripts/make-icon.swift`).
 4. **Job watcher**, with alerts only when something's wrong.
 5. **Later, each asked about first:** a hub window, phone pushes, Time Machine and Backblaze checks, drive free space and SMART.

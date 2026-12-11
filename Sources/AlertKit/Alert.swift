@@ -27,7 +27,6 @@ public enum AlertError: Error, Equatable, CustomStringConvertible {
     case missingTitle
     case notText(field: String)
     case badLink(String)
-    case linkNotAllowed(scheme: String)
 
     public var description: String {
         switch self {
@@ -37,16 +36,11 @@ public enum AlertError: Error, Equatable, CustomStringConvertible {
         case .missingTitle: "\"title\" is missing or empty."
         case .notText(let field): "\"\(field)\" must be text."
         case .badLink(let link): "\"\(link)\" isn't a link Mac Hub can open."
-        case .linkNotAllowed(let scheme):
-            "Links starting with \"\(scheme):\" aren't allowed; use \(AlertFormat.allowedSchemes.sorted().map { $0 + ":" }.joined(separator: ", "))."
         }
     }
 }
 
 public enum AlertFormat {
-    /// What a notification may open. Anything else is rejected, so a stray file can't
-    /// make a click run something unexpected.
-    public static let allowedSchemes: Set<String> = ["claude", "https", "obsidian"]
     public static let maxFileSize = 64 * 1024
     public static let maxTitle = 120
     public static let maxSummary = 500
@@ -76,12 +70,21 @@ public enum AlertFormat {
     }
 
     public static func validateLink(_ string: String) throws -> URL {
-        guard let url = URL(string: string), let scheme = url.scheme?.lowercased() else {
+        // Any kind of link is fine (claude:, obsidian:, https:, http://localhost, another
+        // app's own scheme, a file). The app checks that something on the Mac opens it.
+        guard let url = URL(string: string), let scheme = url.scheme?.lowercased(), !scheme.isEmpty else {
             throw AlertError.badLink(string)
         }
-        guard allowedSchemes.contains(scheme) else { throw AlertError.linkNotAllowed(scheme: scheme) }
-        if scheme == "https", (url.host ?? "").isEmpty { throw AlertError.badLink(string) }
+        if ["http", "https"].contains(scheme), (url.host ?? "").isEmpty { throw AlertError.badLink(string) }
         return url
+    }
+
+    /// How a source reads under the title: a slug like "brain-follow-up" becomes
+    /// "Brain follow-up"; anything with capitals or spaces is shown as written.
+    public static func displaySource(_ source: String) -> String {
+        guard source == source.lowercased(), !source.contains(" ") else { return source }
+        let words = source.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
     }
 
     public static func encode(_ alert: Alert) -> Data {

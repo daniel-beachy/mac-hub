@@ -19,8 +19,8 @@ Write a file ending in `.json` into `~/Library/Application Support/MacHub/alerts
 |---|---|---|
 | `title` | yes | The notification's bold line. Longer than 120 characters is cut short. |
 | `summary` | no | The text under it. Cut at 500 characters. |
-| `link` | no | What a click opens. Only `claude:`, `https:` and `obsidian:` links are allowed. |
-| `source` | no | Which job sent it. Shown under the title, and it groups the job's notifications together. |
+| `link` | no | What a click opens: any link some app on the Mac handles, such as `claude:`, `obsidian:`, `https:`, `http://localhost:…` for a local hub, another app's own scheme, or a `file:` link to a file that exists. A link nothing can open is rejected, since the click would do nothing. |
+| `source` | no | Which job sent it. Shown under the title, and it groups the job's notifications together. A slug such as `brain-follow-up` is shown as "Brain follow up"; anything with capitals or spaces is shown as written. |
 | `id` | no | A later alert with the same `id` replaces the earlier notification instead of adding another, which suits a daily status. |
 
 Other fields are ignored.
@@ -46,7 +46,7 @@ Mac Hub watches the folder with a kqueue file watch, so it doesn't poll. A new f
 
 Nothing is deleted.
 
-Every alert is also recorded in the recorder's database (`kind = 'alert'`), and a rejected file is recorded as a `warning`. The menu's **Recent Alerts** submenu lists the last 10 alerts. Clicking one opens its link again, which helps when a notification was missed.
+Every alert is also recorded in the recorder's database (`kind = 'alert'`), and a rejected file is recorded as a `warning`. The menu's **Recent Alerts** submenu lists the last 10 alerts, and **Older Alerts** inside it lists the 300 before those, by day. Clicking one opens its link again, which helps when a notification was missed. Nothing is ever dropped from the database or `sent/`; the menu just stops listing them.
 
 ## Settings
 

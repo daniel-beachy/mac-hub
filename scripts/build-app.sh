@@ -30,6 +30,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchAgents" "$APP/Conten
 cp "$BIN/MacHub" "$BIN/MacHubAwake" "$APP/Contents/MacOS/"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
 cp "Resources/$HELPER_LABEL.plist" "Resources/$MENU_LABEL.plist" "$APP/Contents/Library/LaunchAgents/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"  # drawn by scripts/make-icon.swift
 plutil -lint -s "$APP/Contents/Info.plist" "$APP/Contents/Library/LaunchAgents/$HELPER_LABEL.plist" \
   "$APP/Contents/Library/LaunchAgents/$MENU_LABEL.plist"
 

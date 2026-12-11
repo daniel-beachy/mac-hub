@@ -30,7 +30,7 @@ launchd runs the menu app as a second launch agent, so it starts at login and is
 
 ## Alerts
 
-A job writes `{"title": …, "summary": …, "link": …, "source": …}` into `~/Library/Application Support/MacHub/alerts/`, or runs `MacHub --alert --title …`. Mac Hub picks the file up within a second and shows a macOS notification; clicking it opens the link (`claude:`, `https:` or `obsidian:` only). Each file then moves to `sent/`, or to `rejected/` with a reason. The menu's Recent Alerts submenu lists the last ten. Details: [docs/ALERTS.md](docs/ALERTS.md).
+A job writes `{"title": …, "summary": …, "link": …, "source": …}` into `~/Library/Application Support/MacHub/alerts/`, or runs `MacHub --alert --title …`. Mac Hub picks the file up within a second and shows a macOS notification; clicking it opens the link (any link an app on the Mac can open). Each file then moves to `sent/`, or to `rejected/` with a reason. The menu's Recent Alerts submenu lists the last ten, with older ones by day. Details: [docs/ALERTS.md](docs/ALERTS.md).
 
 The menu bar icon:
 

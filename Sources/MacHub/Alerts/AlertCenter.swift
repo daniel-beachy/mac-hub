@@ -112,7 +112,12 @@ final class AlertCenter: NSObject {
             switch inbox.read(url) {
             case .wait: waiting = true
             case .reject(let reason): reject(url, reason)
-            case .ready(let alert, let written): deliver(alert, file: url, written: written)
+            case .ready(let alert, let written):
+                if let link = alert.link, !Self.canOpen(link) {
+                    reject(url, "No app on this Mac opens \"\(link.scheme ?? "")\" links, so a click would do nothing.")
+                } else {
+                    deliver(alert, file: url, written: written)
+                }
             }
         }
         if waiting { scheduleScan(after: 2) }
@@ -136,7 +141,7 @@ final class AlertCenter: NSObject {
         content.title = alert.title
         if let summary = alert.summary { content.body = summary }
         var subtitle = [String]()
-        if let source = alert.source { subtitle.append(source) }
+        if let source = alert.source { subtitle.append(AlertFormat.displaySource(source)) }
         if Date().timeIntervalSince(written) > 120 {
             subtitle.append("written \(written.formatted(date: .abbreviated, time: .shortened))")
         }
@@ -183,12 +188,18 @@ final class AlertCenter: NSObject {
     func sendTestAlert() {
         let alert = Alert(title: "Mac Hub test alert",
                           summary: "Click to open the alert docs. If they opened, alerts work.",
-                          link: Self.testLink, source: "mac-hub")
+                          link: Self.testLink, source: "Mac Hub")
         do {
             try inbox.write(alert)
         } catch {
             log.error("Couldn't write a test alert: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// True if some app on this Mac handles the link (or the file exists).
+    nonisolated static func canOpen(_ url: URL) -> Bool {
+        if url.isFileURL { return FileManager.default.fileExists(atPath: url.path) }
+        return NSWorkspace.shared.urlForApplication(toOpen: url) != nil
     }
 
     static func openLink(_ link: String) {
@@ -212,7 +223,6 @@ extension AlertCenter: UNUserNotificationCenterDelegate {
     ) {
         let clicked = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         if clicked, let link = response.notification.request.content.userInfo["link"] as? String {
-            // Checked again here, so only the allowed kinds of link ever open.
             Task { @MainActor in AlertCenter.openLink(link) }
         }
         completionHandler()

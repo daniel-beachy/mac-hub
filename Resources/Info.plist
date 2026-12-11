@@ -8,6 +8,8 @@
 	<string>Mac Hub</string>
 	<key>CFBundleExecutable</key>
 	<string>MacHub</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.daniel-beachy.machub</string>
 	<key>CFBundleInfoDictionaryVersion</key>

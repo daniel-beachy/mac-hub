@@ -15,6 +15,10 @@ if CommandLine.arguments.contains("--alert") {
     do {
         let json = try JSONSerialization.data(withJSONObject: fields)
         let alert = try AlertFormat.parse(json)  // the same checks the app makes
+        if let link = alert.link, !AlertCenter.canOpen(link) {
+            FileHandle.standardError.write(Data("Couldn't send the alert: no app on this Mac opens \(link.absoluteString)\n".utf8))
+            exit(1)
+        }
         let url = try AlertInbox(folder: AlertCenter.folder).write(alert)
         print(url.path)
         exit(0)

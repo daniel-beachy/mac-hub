@@ -301,23 +301,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let recent = NSMenuItem(title: "Recent Alerts", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
         submenu.autoenablesItems = false
-        let events = recorder.recent(.alert, limit: 10)
+        // All alerts are kept; the menu shows the newest 10, and older ones by day.
+        let events = recorder.recent(.alert, limit: 310)
         if events.isEmpty { submenu.addItem(info("No alerts yet")) }
-        for event in events {
-            let title = event.details["title"]?.string ?? event.summary
-            let source = event.details["source"]?.string.map { "\($0): " } ?? ""
-            var text = "\(Self.when(event.at))   \(source)\(title)"
-            if text.count > 90 { text = String(text.prefix(88)) + "…" }
-            let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-            item.toolTip = [title, event.details["summary"]?.string].compactMap { $0 }.joined(separator: "\n")
-            if let link = event.details["link"]?.string {
-                item.action = #selector(openAlertLink(_:))
-                item.target = self
-                item.representedObject = link
-            } else {
-                item.isEnabled = false
+        for event in events.prefix(10) { submenu.addItem(alertItem(event, dated: true)) }
+        if events.count > 10 {
+            let older = NSMenuItem(title: "Older Alerts", action: nil, keyEquivalent: "")
+            let olderMenu = NSMenu()
+            olderMenu.autoenablesItems = false
+            var lastDay: Date?
+            for event in events.dropFirst(10) {
+                let day = Calendar.current.startOfDay(for: event.at)
+                if day != lastDay {
+                    if lastDay != nil { olderMenu.addItem(.separator()) }
+                    olderMenu.addItem(info(day.formatted(.dateTime.weekday(.wide).month(.wide).day().year())))
+                    lastDay = day
+                }
+                olderMenu.addItem(alertItem(event, dated: false))
             }
-            submenu.addItem(item)
+            older.submenu = olderMenu
+            submenu.addItem(older)
         }
         submenu.addItem(.separator())
         let test = NSMenuItem(title: "Send a Test Alert", action: #selector(sendTestAlert), keyEquivalent: "")
@@ -342,6 +345,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.toolTip = "Alerts still arrive and are listed under Recent Alerts, but no banners show."
             menu.addItem(item)
         }
+    }
+
+    private func alertItem(_ event: RecordedEvent, dated: Bool) -> NSMenuItem {
+        let title = event.details["title"]?.string ?? event.summary
+        let source = event.details["source"]?.string.map { "\(AlertFormat.displaySource($0)): " } ?? ""
+        let when = dated ? Self.when(event.at) : event.at.formatted(date: .omitted, time: .shortened)
+        var text = "\(when)   \(source)\(title)"
+        if text.count > 90 { text = String(text.prefix(88)) + "…" }
+        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        item.toolTip = [title, event.details["summary"]?.string].compactMap { $0 }.joined(separator: "\n")
+        if let link = event.details["link"]?.string {
+            item.action = #selector(openAlertLink(_:))
+            item.target = self
+            item.representedObject = link
+        } else {
+            item.isEnabled = false
+        }
+        return item
     }
 
     private static func when(_ date: Date) -> String {
