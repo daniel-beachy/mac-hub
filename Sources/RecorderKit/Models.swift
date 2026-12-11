@@ -25,6 +25,8 @@ public enum EventKind: String, Sendable, CaseIterable, Codable {
     case gap                                // no heartbeat for a while without a sleep
     case alert                              // a clickable alert a job dropped in the alerts folder
     case job                                // the job watcher: a job turned bad, recovered or left the list
+    case hold                               // a process (such as caffeinate) started or stopped keeping the Mac awake
+    case appUpdate = "app_update"           // an app came back with a new version, often relaunched by its own updater
     case warning                            // something worth a look, such as awake on battery with the lid closed
 
     /// Kinds that make the timeline and the menu's recent events noisy.

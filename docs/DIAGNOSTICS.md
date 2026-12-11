@@ -54,11 +54,13 @@ One row per thing that happened.
 | `assertions` | Who holds the Mac awake: at start, each sleep, each wake, and every 15 minutes when it changed | `holders` (process: type "name"), `reason` |
 | `thermal` | macOS's thermal state changed | `state`, `battery_temp_c` |
 | `battery` | Once a day | `CycleCount`, `AppleRawMaxCapacity`, `DesignCapacity`, ... |
-| `app_launch`, `app_quit` | Regular apps opened and quit | `bundle_id`, `pid` |
+| `app_launch`, `app_quit` | Regular apps opened and quit | `bundle_id`, `pid`, `version` |
+| `app_update` | An app came back with a new version. When it relaunched within 2 minutes of quitting, it was most likely its own updater, which stops anything running inside it | `bundle_id`, `from`, `to`, `quit_seconds_before` |
+| `hold` | A process started or stopped keeping the Mac awake: anything holding `PreventSystemSleep`, and `caffeinate` of any kind (Mac Hub's own helper has `keep_awake`). Checked each minute, so a long job run under `caffeinate` leaves the minute it ended | `process`, `pid`, `held_seconds`, `start_known` |
 | `drive` | Disks and volumes appearing, mounting, unmounting and disappearing (external and disk images only) | `change`, `cause` (eject, sleep, shutdown), `verdict` (clean eject, yanked, lost during sleep, ...), `name`, `volume_uuid`, `watched` |
 | `network` | Online or offline, and over what | `interfaces`, `expensive` |
-| `install` | An entry from `InstallHistory.plist`, dated when it installed | `name`, `version`, `installer` |
-| `report` | A new diagnostic report; a copy is in `reports/` | `file`, `folder` |
+| `install` | An entry from `InstallHistory.plist` (macOS and package installs), found within 5 minutes and dated when it installed | `name`, `version`, `installer` |
+| `report` | A new diagnostic report (crash, hang, resource use), found within 5 minutes; a copy is in `reports/` | `file`, `folder` |
 | `gap` | No heartbeat for over 3 minutes with no sleep: a hang | `from` |
 | `alert` | A job's alert was shown ([ALERTS.md](ALERTS.md)) | `title`, `summary`, `link`, `source`, `file` (its name in `alerts/sent/`), `shown` (false if notifications were off) |
 | `job` | The job watcher saw a job turn bad (with its problems), recover, or leave the list ([JOBS.md](JOBS.md)) | `job`, `problems` |
@@ -138,9 +140,21 @@ SELECT datetime(at,'unixepoch','localtime'), message FROM log_lines
 WHERE at BETWEEN strftime('%s','2026-01-01 03:00','utc') AND strftime('%s','2026-01-01 04:00','utc') ORDER BY at;
 ```
 
+Why did a long job stop? Find when its `caffeinate` let go, then read everything in the 10 minutes before (an app update, a crash report, a sleep):
+
+```sql
+SELECT datetime(at,'unixepoch','localtime'), summary FROM events
+WHERE kind = 'hold' AND summary LIKE '%stopped%' ORDER BY at DESC LIMIT 5;
+
+SELECT datetime(at,'unixepoch','localtime'), kind, summary FROM events
+WHERE at BETWEEN strftime('%s','2026-01-01 00:40','utc') AND strftime('%s','2026-01-01 00:50','utc')
+  AND kind <> 'assertions' ORDER BY at;
+```
+
 ## What it can't see
 
 - Anything before Mac Hub first started, except powerd's logs and reports macOS still had then.
 - Anything before login after a restart: with FileVault on, the Mac waits at the unlock screen and no app runs.
 - CPU and GPU temperatures in °C (private API; not used).
+- Which processes an app took down with it when it quit. A job run under `caffeinate` shows up through its `hold` event; one without it leaves no trace beyond its own log.
 - Who asked for an unmount. Causes are inferred from timing: around sleep, during shutdown, or otherwise an eject.

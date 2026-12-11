@@ -49,6 +49,9 @@ final class Recorder {
     private var warnedBatteryLid = false
     private var collectingLogs = false
     private var archiving = false
+    private var holds = HoldTracker()
+    /// When each app last quit, to tell an updater's relaunch from an ordinary one.
+    private var lastQuit: [String: Date] = [:]
 
     // MARK: Start
 
@@ -82,13 +85,17 @@ final class Recorder {
         watchHelper()
         watchNetwork()
         updateRunningApps()
+        rememberVersions(of: NSWorkspace.shared.runningApplications)
 
         schedule(every: 60) { $0.heartbeat() }
         schedule(every: 15 * 60) { $0.snapshotAssertions(reason: "every 15 minutes", force: false) }
         schedule(every: 5 * 60) { $0.collectLogs() }
+        schedule(every: 5 * 60) { $0.scanReportsAndInstalls() }
         schedule(every: 6 * 3600) { $0.archivePowerLogs() }
         heartbeat()
         snapshotAssertions(reason: "recorder started", force: true)
+        trackHolds()
+        scanReportsAndInstalls()
         collectLogs()
         archivePowerLogs()
         log.notice("Recorder started")
@@ -194,22 +201,44 @@ final class Recorder {
         record(.boot, verdict.summary, details, at: bootDate)
         previousShutdown = verdict.headline
 
+        recordInstalls(installs)
+        recordReports(reports)
+        let now = String(Date().timeIntervalSince1970)
+        setMeta("boot", String(boot))
+        setMeta("reports_checked_at", now)
+        setMeta("installs_checked_at", now)
+    }
+
+    private func recordInstalls(_ installs: [LogSources.Install]) {
         for install in installs {
             var d: Details = ["name": .string(install.name)]
             if let v = install.version { d["version"] = .string(v) }
             if let p = install.process { d["installer"] = .string(p) }
             record(.install, "Installed \(install.label)", d, at: install.date)
         }
+    }
+
+    private func recordReports(_ reports: [LogSources.Report]) {
         for report in reports {
             LogSources.keepCopy(of: report, in: Self.reportsFolder)
             record(.report, "New report: \(report.name)",
                    ["file": .string(report.name), "folder": .string(report.url.deletingLastPathComponent().path)],
                    at: report.date)
         }
-        let now = String(Date().timeIntervalSince1970)
-        setMeta("boot", String(boot))
-        setMeta("reports_checked_at", now)
-        setMeta("installs_checked_at", now)
+    }
+
+    /// Crash reports and installs that appeared since the last look, every few minutes
+    /// (the boot check only covers the time before this boot).
+    private func scanReportsAndInstalls() {
+        guard store != nil else { return }
+        let startedAt = Date()
+        func since(_ key: String) -> Date {
+            store?.meta(key).flatMap(Double.init).map(Date.init(timeIntervalSince1970:)) ?? startedAt.addingTimeInterval(-3600)
+        }
+        recordReports(LogSources.reports(newerThan: since("reports_checked_at")))
+        recordInstalls(LogSources.installs(newerThan: since("installs_checked_at")))
+        setMeta("reports_checked_at", String(startedAt.timeIntervalSince1970))
+        setMeta("installs_checked_at", String(startedAt.timeIntervalSince1970))
     }
 
     // MARK: Sleep, wake, lid and dark wake
@@ -398,6 +427,20 @@ final class Recorder {
             bundleID = app.bundleIdentifier
             name = app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)"
             isRegular = app.activationPolicy == .regular
+            version = Self.version(at: app.bundleURL)
+        }
+
+        let version: String?
+
+        /// Read from disk each time: `Bundle` caches, and an updater swaps the app underneath it.
+        static func version(at bundle: URL?) -> String? {
+            guard let bundle,
+                  let data = try? Data(contentsOf: bundle.appending(path: "Contents/Info.plist")),
+                  let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            else { return nil }
+            let short = info["CFBundleShortVersionString"] as? String
+            let build = info["CFBundleVersion"] as? String
+            return short.map { short in build.map { $0 == short ? short : "\(short) (\($0))" } ?? short } ?? build
         }
     }
 
@@ -406,8 +449,52 @@ final class Recorder {
         let name = app.name
         var details: Details = ["pid": .number(Double(app.pid))]
         if let id = app.bundleID { details["bundle_id"] = .string(id) }
+        if let version = app.version { details["version"] = .string(version) }
         record(launched ? .appLaunch : .appQuit, "\(launched ? "Opened" : "Quit") \(name)", details)
         updateRunningApps()
+        guard let id = app.bundleID else { return }
+        if !launched {
+            lastQuit[id] = Date()
+            return
+        }
+        var versions = appVersions()
+        let old = versions[id]
+        let quitAgo = lastQuit[id].map { Date().timeIntervalSince($0) }
+        if let summary = AppUpdates.summary(name: name, from: old, to: app.version, quitAgo: quitAgo) {
+            var d: Details = ["bundle_id": .string(id), "from": .string(old ?? ""), "to": .string(app.version ?? "")]
+            if let quitAgo { d["quit_seconds_before"] = .number(quitAgo.rounded()) }
+            record(.appUpdate, summary, d)
+        }
+        if let version = app.version, version != old {
+            versions[id] = version
+            setAppVersions(versions)
+        }
+    }
+
+    private func appVersions() -> [String: String] {
+        guard let text = store?.meta("app_versions"), let data = text.data(using: .utf8) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }
+
+    private func setAppVersions(_ versions: [String: String]) {
+        let data = (try? JSONEncoder().encode(versions)) ?? Data()
+        setMeta("app_versions", String(data: data, encoding: .utf8))
+    }
+
+    /// Notes the versions of apps already running, so their next update is noticed too.
+    private func rememberVersions(of apps: [NSRunningApplication]) {
+        var versions = appVersions()
+        var changed = false
+        for app in apps where app.activationPolicy == .regular {
+            guard let id = app.bundleIdentifier, let version = AppInfo.version(at: app.bundleURL) else { continue }
+            if let old = versions[id], old != version {
+                // Updated while Mac Hub wasn't watching.
+                record(.appUpdate, AppUpdates.summary(name: app.localizedName ?? id, from: old, to: version, quitAgo: nil)!,
+                       ["bundle_id": .string(id), "from": .string(old), "to": .string(version)])
+            }
+            if versions[id] != version { versions[id] = version; changed = true }
+        }
+        if changed { setAppVersions(versions) }
     }
 
     // MARK: Drives
@@ -466,6 +553,7 @@ final class Recorder {
 
     private func heartbeat() {
         guard let store else { return }
+        trackHolds()
         let now = Date()
         let reading = RecorderProbes.power()
         let lid = SystemProbe.lidClosed()
@@ -518,6 +606,25 @@ final class Recorder {
     }
 
     // MARK: Assertions
+
+    /// Who's keeping the Mac awake, compared each minute. A long job run under `caffeinate`
+    /// leaves the time it stopped, which is the clue when something kills it.
+    private func trackHolds() {
+        let holders = Set(RecorderProbes.assertionHolders()
+            .filter { AwakeHolder.isWatched(process: $0.process, type: $0.type) }
+            .map { AwakeHolder(pid: $0.pid, process: $0.process) })
+        for change in holds.update(holders, now: Date()) {
+            var details: Details = [:]
+            switch change {
+            case .started(let h):
+                details = ["process": .string(h.process), "pid": .number(Double(h.pid))]
+            case .stopped(let h, let held, let known):
+                details = ["process": .string(h.process), "pid": .number(Double(h.pid)),
+                           "held_seconds": .number(held.rounded()), "start_known": .bool(known)]
+            }
+            record(.hold, HoldTracker.summary(change), details)
+        }
+    }
 
     private func snapshotAssertions(reason: String, force: Bool) {
         let holders = RecorderProbes.assertionHolders()

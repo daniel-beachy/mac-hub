@@ -1,0 +1,81 @@
+import Foundation
+
+/// A process keeping the Mac awake, such as `caffeinate` wrapped around a long job.
+public struct AwakeHolder: Hashable, Sendable {
+    public let pid: Int32
+    public let process: String
+
+    public init(pid: Int32, process: String) {
+        self.pid = pid
+        self.process = process
+    }
+
+    /// Worth following: anything holding a full `PreventSystemSleep`, and `caffeinate` of any kind.
+    /// Mac Hub's own helper has its own events.
+    public static func isWatched(process: String, type: String) -> Bool {
+        process != "MacHubAwake" && (type == "PreventSystemSleep" || process == "caffeinate")
+    }
+}
+
+/// Notices holders starting and stopping between checks, so a long job that died
+/// (with its `caffeinate`) leaves a time stamp.
+public struct HoldTracker: Sendable {
+    public enum Change: Equatable, Sendable {
+        case started(AwakeHolder)
+        /// `heldFor` is at least this long; `knownStart` says whether it started while Mac Hub watched.
+        case stopped(AwakeHolder, heldFor: TimeInterval, knownStart: Bool)
+    }
+
+    private var since: [AwakeHolder: (date: Date, known: Bool)] = [:]
+    private var primed = false
+
+    public init() {}
+
+    public mutating func update(_ holders: Set<AwakeHolder>, now: Date) -> [Change] {
+        defer { primed = true }
+        var changes: [Change] = []
+        for holder in holders.sorted(by: { ($0.process, $0.pid) < ($1.process, $1.pid) }) where since[holder] == nil {
+            since[holder] = (now, primed)
+            if primed { changes.append(.started(holder)) }
+        }
+        for (holder, start) in since.sorted(by: { ($0.key.process, $0.key.pid) < ($1.key.process, $1.key.pid) })
+        where !holders.contains(holder) {
+            since[holder] = nil
+            changes.append(.stopped(holder, heldFor: now.timeIntervalSince(start.date), knownStart: start.known))
+        }
+        return changes
+    }
+
+    public static func summary(_ change: Change) -> String {
+        switch change {
+        case .started(let h):
+            return "\(h.process) (pid \(h.pid)) started keeping the Mac awake"
+        case .stopped(let h, let held, let known):
+            return "\(h.process) (pid \(h.pid)) stopped keeping the Mac awake, after \(known ? "" : "at least ")\(duration(held))"
+        }
+    }
+
+    public static func duration(_ seconds: TimeInterval) -> String {
+        let minutes = Int(seconds / 60)
+        if minutes < 1 { return "under a minute" }
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = minutes / 60, rest = minutes % 60
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    }
+}
+
+/// App updates seen as a change of version between launches, such as an app's own
+/// updater quitting it, swapping it out and relaunching it.
+public enum AppUpdates {
+    /// How soon after quitting a relaunch counts as "relaunched for the update".
+    public static let relaunchWindow: TimeInterval = 120
+
+    public static func summary(name: String, from old: String?, to new: String?, quitAgo: TimeInterval?) -> String? {
+        guard let old, let new, old != new else { return nil }
+        var text = "\(name) updated from \(old) to \(new)"
+        if let quitAgo, quitAgo >= 0, quitAgo <= relaunchWindow {
+            text += ", relaunching \(Int(quitAgo.rounded())) s after it quit (anything running inside it was stopped)"
+        }
+        return text
+    }
+}
