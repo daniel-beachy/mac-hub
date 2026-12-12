@@ -43,12 +43,12 @@ One row per thing that happened.
 | `boot` | First recorder start after a boot, dated at the boot time. The summary says how the previous boot ended | `cause` (normal, update, panic, watchdog, unexpected, unknown), `headline`, `shutdown_reason`, `last_heartbeat`, `power_off_at`, `apps`, `drives` |
 | `recorder_start` | Every start of the menu app | `model`, `macos`, `pid` |
 | `power_off` | macOS announced a restart, shutdown or logout | `apps`, `drives` |
-| `sleep` | Going to sleep | `last_sleep_reason`, `power`, `lid_closed` |
-| `wake` | Woke, into a dark or full wake | `wake_reason`, `wake_type`, `capabilities` (15 full, 9 dark) |
+| `sleep` | Going to sleep, and why when it's clear (lid closed, on battery). `last_sleep_reason` is left over from the sleep before, so ignore it | `last_sleep_reason`, `power`, `lid_closed`, `sleep_wake_uuid` |
+| `wake` | Woke, into a dark or full wake. "Didn't actually sleep" means the sleep was cut short (the lid opened again within seconds and macOS's sleep cycle ID didn't change); its `wake_reason` is the old one | `wake_reason`, `wake_type`, `capabilities` (15 full, 9 dark), `sleep_wake_uuid` |
 | `capability` | Dark wake ↔ full wake without a sleep, such as a closed lid on power | `capabilities`, `from` |
 | `lid` | Lid opened or closed | `power` |
 | `display` | Display on or off | |
-| `screen_lock` | Locked or unlocked | |
+| `screen_lock` | Locked or unlocked. macOS locks on every sleep, even one cut short, and unlocks by itself if the lid opens within the password delay | |
 | `power` | Charger plugged or unplugged, or a different charger | `charger_watts`, `charger_name`, `charge`, `lid_closed` |
 | `keep_awake` | The helper took or let go of its hold | `reason`, `power`, `thermal` |
 | `assertions` | Who holds the Mac awake: at start, each sleep, each wake, and every 15 minutes when it changed | `holders` (process: type "name"), `reason` |

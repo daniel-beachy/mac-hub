@@ -34,6 +34,8 @@ final class Recorder {
 
     private var lastSleepAt: Date?
     private var lastWakeAt: Date?
+    /// macOS's sleep cycle ID when the last sleep began, to tell a sleep cut short.
+    private var sleepCycleAtSleep: String?
     private var powerOffAt: Date?
     private var lastLid: Bool?
     private var lastCapabilities: Int?
@@ -248,19 +250,27 @@ final class Recorder {
         case .willSleep:
             lastSleepAt = Date()
             var details = RecorderProbes.wakeDetails()
-            details["power"] = .string(SystemProbe.powerSource().rawValue)
-            if let lid = SystemProbe.lidClosed() { details["lid_closed"] = .bool(lid) }
-            record(.sleep, "Going to sleep", details)
+            sleepCycleAtSleep = details["sleep_wake_uuid"]?.string
+            let power = SystemProbe.powerSource().rawValue
+            let lid = SystemProbe.lidClosed()
+            details["power"] = .string(power)
+            if let lid { details["lid_closed"] = .bool(lid) }
+            record(.sleep, SleepWords.goingToSleep(lidClosed: lid, power: power), details)
             snapshotAssertions(reason: "going to sleep", force: true)
         case .willPowerOn:
             break
         case .hasPoweredOn:
-            lastWakeAt = Date()
+            let now = Date()
+            let sleptFor = lastSleepAt.map { now.timeIntervalSince($0) }
+            lastWakeAt = now
             let details = RecorderProbes.wakeDetails()
             let caps = RecorderProbes.systemCapabilities()
             lastCapabilities = caps
             let why = details["wake_reason"]?.string ?? details["wake_type"]?.string ?? "reason unknown"
-            record(.wake, "Woke into a \(RecorderProbes.capabilityName(caps)): \(why)", details)
+            let cycle = details["sleep_wake_uuid"]?.string
+            let sameCycle = cycle != nil && cycle == sleepCycleAtSleep
+            record(.wake, SleepWords.woke(capability: RecorderProbes.capabilityName(caps), reason: why,
+                                          afterSleeping: sleptFor, sameCycle: sameCycle), details)
             snapshotAssertions(reason: "woke", force: true)
             checkRootDomain()
             heartbeat()

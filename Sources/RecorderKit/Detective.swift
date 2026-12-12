@@ -79,3 +79,38 @@ public enum AppUpdates {
         return text
     }
 }
+
+/// Words for sleep and wake events that say why the Mac went to sleep and whether it
+/// really slept. A sleep cut short (the lid opened again within a second or two) still
+/// sends macOS's "going to sleep" and "woke" messages, and the wake reason left over
+/// from the previous wake, so the plain words read as a real sleep when it wasn't.
+public enum SleepWords {
+    /// A wake this soon after starting to sleep, in the same sleep cycle, means the
+    /// sleep was cut short.
+    public static let cutShortWithin: TimeInterval = 10
+
+    /// `power` is the power source's raw value: "ac", "battery" or "unknown".
+    public static func goingToSleep(lidClosed: Bool?, power: String) -> String {
+        switch (lidClosed, power) {
+        case (true, "battery"):
+            return "Going to sleep: lid closed on battery (keep-awake only works on power)"
+        case (true, _):
+            return "Going to sleep: lid closed"
+        case (_, "battery"):
+            return "Going to sleep on battery"
+        default:
+            return "Going to sleep"
+        }
+    }
+
+    /// `sameCycle` is true when macOS's sleep cycle ID didn't change between the sleep
+    /// and this wake: the Mac never got as far as sleeping, so the wake reason is old.
+    public static func woke(capability: String, reason: String, afterSleeping seconds: TimeInterval?,
+                            sameCycle: Bool) -> String {
+        if let seconds, seconds >= 0, seconds <= cutShortWithin, sameCycle {
+            let after = seconds < 1 ? "under a second" : "\(Int(seconds.rounded())) s"
+            return "Didn't actually sleep: back in a \(capability) \(after) after it started"
+        }
+        return "Woke into a \(capability): \(reason)"
+    }
+}

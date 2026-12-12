@@ -42,4 +42,24 @@ import Testing
         #expect(AppUpdates.summary(name: "Claude", from: "1.1", to: "1.1", quitAgo: 4) == nil)
         #expect(AppUpdates.summary(name: "Claude", from: nil, to: "1.1", quitAgo: 4) == nil)
     }
+
+    @Test func sleepCutShort() {
+        #expect(SleepWords.goingToSleep(lidClosed: true, power: "battery")
+                == "Going to sleep: lid closed on battery (keep-awake only works on power)")
+        #expect(SleepWords.goingToSleep(lidClosed: true, power: "ac") == "Going to sleep: lid closed")
+        #expect(SleepWords.goingToSleep(lidClosed: false, power: "battery") == "Going to sleep on battery")
+        #expect(SleepWords.goingToSleep(lidClosed: nil, power: "ac") == "Going to sleep")
+        // Lid shut and opened again within a second: same sleep cycle, old wake reason.
+        #expect(SleepWords.woke(capability: "full wake", reason: "old", afterSleeping: 0.6, sameCycle: true)
+                == "Didn't actually sleep: back in a full wake under a second after it started")
+        #expect(SleepWords.woke(capability: "full wake", reason: "old", afterSleeping: 3.4, sameCycle: true)
+                == "Didn't actually sleep: back in a full wake 3 s after it started")
+        // A real sleep starts a new cycle, however short.
+        #expect(SleepWords.woke(capability: "full wake", reason: "lid", afterSleeping: 3, sameCycle: false)
+                == "Woke into a full wake: lid")
+        #expect(SleepWords.woke(capability: "dark wake", reason: "RTC", afterSleeping: 900, sameCycle: true)
+                == "Woke into a dark wake: RTC")
+        #expect(SleepWords.woke(capability: "full wake", reason: "lid", afterSleeping: nil, sameCycle: true)
+                == "Woke into a full wake: lid")
+    }
 }
