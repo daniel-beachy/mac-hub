@@ -62,4 +62,19 @@ import Testing
         #expect(SleepWords.woke(capability: "full wake", reason: "lid", afterSleeping: nil, sameCycle: true)
                 == "Woke into a full wake: lid")
     }
+
+    @Test func lidClosedOnPowerIsDarkWake() {
+        #expect(SleepWords.goingToSleep(lidClosed: true, power: "ac", sleepHeldOff: true)
+                == "Lid closed: dark wake (still running; display, sound and Bluetooth audio off)")
+        // macOS ignores the hold on battery, and without a hold the lid means real sleep.
+        #expect(SleepWords.goingToSleep(lidClosed: true, power: "battery", sleepHeldOff: true)
+                == "Going to sleep: lid closed on battery (keep-awake only works on power)")
+        #expect(SleepWords.goingToSleep(lidClosed: true, power: "ac", sleepHeldOff: false) == "Going to sleep: lid closed")
+        #expect(SleepWords.woke(capability: "full wake", reason: "old", afterSleeping: 3.2, sameCycle: true, fromDarkWake: true)
+                == "Back to a full wake after 3 s in dark wake")
+        #expect(SleepWords.woke(capability: "full wake", reason: "lid", afterSleeping: 22_400, sameCycle: false, fromDarkWake: true)
+                == "Back to a full wake after 6 h 13 min in dark wake")
+        #expect(SleepWords.woke(capability: "full wake", reason: "lid", afterSleeping: nil, sameCycle: false, fromDarkWake: true)
+                == "Back to a full wake from dark wake")
+    }
 }

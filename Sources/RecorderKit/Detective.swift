@@ -81,16 +81,25 @@ public enum AppUpdates {
 }
 
 /// Words for sleep and wake events that say why the Mac went to sleep and whether it
-/// really slept. A sleep cut short (the lid opened again within a second or two) still
-/// sends macOS's "going to sleep" and "woke" messages, and the wake reason left over
-/// from the previous wake, so the plain words read as a real sleep when it wasn't.
+/// really slept. Two cases read wrongly with plain words:
+/// - A sleep cut short (the lid opened again within a second or two) still sends macOS's
+///   "going to sleep" and "woke" messages, and the wake reason left over from the
+///   previous wake.
+/// - With the lid closed on power and something holding off sleep (Mac Hub's keep-awake,
+///   `caffeinate -s`), macOS sends the same messages but goes into a dark wake: programs,
+///   the network and drives keep running; the display, sound and Bluetooth audio stop.
 public enum SleepWords {
     /// A wake this soon after starting to sleep, in the same sleep cycle, means the
     /// sleep was cut short.
     public static let cutShortWithin: TimeInterval = 10
 
     /// `power` is the power source's raw value: "ac", "battery" or "unknown".
-    public static func goingToSleep(lidClosed: Bool?, power: String) -> String {
+    /// `sleepHeldOff` is true when something holds off system sleep (a
+    /// `PreventSystemSleep` assertion), which macOS only honors on power.
+    public static func goingToSleep(lidClosed: Bool?, power: String, sleepHeldOff: Bool = false) -> String {
+        if isDarkWake(lidClosed: lidClosed, power: power, sleepHeldOff: sleepHeldOff) {
+            return "Lid closed: dark wake (still running; display, sound and Bluetooth audio off)"
+        }
         switch (lidClosed, power) {
         case (true, "battery"):
             return "Going to sleep: lid closed on battery (keep-awake only works on power)"
@@ -103,14 +112,29 @@ public enum SleepWords {
         }
     }
 
+    /// Whether a "going to sleep" message is really the start of a dark wake.
+    public static func isDarkWake(lidClosed: Bool?, power: String, sleepHeldOff: Bool) -> Bool {
+        lidClosed == true && power == "ac" && sleepHeldOff
+    }
+
     /// `sameCycle` is true when macOS's sleep cycle ID didn't change between the sleep
     /// and this wake: the Mac never got as far as sleeping, so the wake reason is old.
+    /// `fromDarkWake` is true when the "sleep" before was a dark wake.
     public static func woke(capability: String, reason: String, afterSleeping seconds: TimeInterval?,
-                            sameCycle: Bool) -> String {
+                            sameCycle: Bool, fromDarkWake: Bool = false) -> String {
+        if fromDarkWake {
+            let after = seconds.map { " after \(span($0)) in dark wake" } ?? " from dark wake"
+            return "Back to a \(capability)\(after)"
+        }
         if let seconds, seconds >= 0, seconds <= cutShortWithin, sameCycle {
-            let after = seconds < 1 ? "under a second" : "\(Int(seconds.rounded())) s"
-            return "Didn't actually sleep: back in a \(capability) \(after) after it started"
+            return "Didn't actually sleep: back in a \(capability) \(span(seconds)) after it started"
         }
         return "Woke into a \(capability): \(reason)"
+    }
+
+    static func span(_ seconds: TimeInterval) -> String {
+        if seconds < 1 { return "under a second" }
+        if seconds < 60 { return "\(Int(seconds.rounded())) s" }
+        return HoldTracker.duration(seconds)
     }
 }

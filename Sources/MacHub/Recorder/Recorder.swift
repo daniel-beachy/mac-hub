@@ -36,6 +36,8 @@ final class Recorder {
     private var lastWakeAt: Date?
     /// macOS's sleep cycle ID when the last sleep began, to tell a sleep cut short.
     private var sleepCycleAtSleep: String?
+    /// Whether the last "going to sleep" was really a dark wake (lid closed on power, sleep held off).
+    private var sleepWasDarkWake = false
     private var powerOffAt: Date?
     private var lastLid: Bool?
     private var lastCapabilities: Int?
@@ -253,9 +255,12 @@ final class Recorder {
             sleepCycleAtSleep = details["sleep_wake_uuid"]?.string
             let power = SystemProbe.powerSource().rawValue
             let lid = SystemProbe.lidClosed()
+            let heldOff = !SystemProbe.pidsHoldingPreventSystemSleep().isEmpty
+            sleepWasDarkWake = SleepWords.isDarkWake(lidClosed: lid, power: power, sleepHeldOff: heldOff)
             details["power"] = .string(power)
             if let lid { details["lid_closed"] = .bool(lid) }
-            record(.sleep, SleepWords.goingToSleep(lidClosed: lid, power: power), details)
+            details["dark_wake"] = .bool(sleepWasDarkWake)
+            record(.sleep, SleepWords.goingToSleep(lidClosed: lid, power: power, sleepHeldOff: heldOff), details)
             snapshotAssertions(reason: "going to sleep", force: true)
         case .willPowerOn:
             break
@@ -270,7 +275,9 @@ final class Recorder {
             let cycle = details["sleep_wake_uuid"]?.string
             let sameCycle = cycle != nil && cycle == sleepCycleAtSleep
             record(.wake, SleepWords.woke(capability: RecorderProbes.capabilityName(caps), reason: why,
-                                          afterSleeping: sleptFor, sameCycle: sameCycle), details)
+                                          afterSleeping: sleptFor, sameCycle: sameCycle,
+                                          fromDarkWake: sleepWasDarkWake), details)
+            sleepWasDarkWake = false
             snapshotAssertions(reason: "woke", force: true)
             checkRootDomain()
             heartbeat()
