@@ -28,6 +28,7 @@ A native macOS menu bar app (Swift and Apple frameworks only) that keeps the Mac
 - `docs/DIAGNOSTICS.md`: the database's tables and ready-made queries.
 - `docs/ALERTS.md`: the alert file format, the `--alert` command, and what happens to each file.
 - `docs/JOBS.md`: the jobs list format, each check, and the `--jobs` command.
+- `docs/HANDS-ON-TESTS.md`: the checks only Dan can do at the Mac (lid, charger, USB, restart). Add a step when a feature needs one.
 - `scripts/build-app.sh`: builds, signs and, with `--install`, installs and restarts.
 - `scripts/make-icon.swift`: draws the app icon in code and writes `Resources/AppIcon.icns`. Rerun it after changing the drawing.
 

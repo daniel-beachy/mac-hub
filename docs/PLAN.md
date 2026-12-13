@@ -129,7 +129,7 @@ Recording starts the first time the app launches. When in doubt, keep it.
 
 ## Milestones
 
-Each one ends with something to try.
+Each one ends with something to try; the steps are in [HANDS-ON-TESTS.md](HANDS-ON-TESTS.md).
 
 1. **Keep-awake helper, menu switch with helper health, starts at login.** Try it: on the charger, close the lid, and a Claude session keeps working with the screen dark; unplug, and it sleeps; plug back in with the lid closed. Then live with it for a few days.
 2. **Diagnostics recorder.** Try it: sleep and wake, a restart, and a USB stick plugged in with the lid closed, ejected cleanly, then pulled out. Then read the timeline.
