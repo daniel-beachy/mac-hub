@@ -10,6 +10,7 @@ A native macOS menu bar app (Swift and Apple frameworks only) that keeps the Mac
 
 ## Hard rules
 
+- **Lightweight first (Dan, 2026-12-16: "a fundamental core idea").** Mac Hub stays clean, snappy, lightweight and fast. For every design choice, take the least complicated way that works, and add complexity only when it's truly needed: read what's already on disk before asking other scripts to change, prefer a small check over a new subsystem, and keep timers, polling and stored data to what a feature needs.
 - **Native only:** Swift with Apple's frameworks. No Node, Python, web views, local servers or third-party packages. If something truly can't be done natively, ask Dan first. Prefer Apple frameworks to shelling out to Apple's command-line tools.
 - **Keep-awake stays separate and simple.** `MacHubAwake` depends only on `KeepAwakeKit`, which stays tiny and dependency-free. Recorder, database, alert and job code go in other targets and must never be linked into the helper.
 - **No admin rights** unless a feature truly needs them. Dan is OK giving his password, but ask first.
@@ -22,7 +23,7 @@ A native macOS menu bar app (Swift and Apple frameworks only) that keeps the Mac
 - `Sources/MacHubAwake`: the helper (`main.swift`).
 - `Sources/RecorderKit`: the recorder's SQLite store, models, and the pure logic (shutdown verdicts, drive classification, timeline text). Tested.
 - `Sources/AlertKit`: the alert file format (parsing, allowed links) and the alerts folder (pending, sent, rejected). Tested.
-- `Sources/JobKit`: the job watcher's pure logic: the jobs list format, cron schedules, the Claude app's task files, the health rules and when to alert. Tested.
+- `Sources/JobKit`: the job watcher's pure logic: the jobs list format, cron schedules, the Claude app's task files, the health rules, backup and Time Machine checks (`Backups.swift`) and when to alert. Tested.
 - `Sources/MacHub`: the menu bar app (AppKit `NSStatusItem` and `NSMenu`); `Recorder/` holds the live sources (IOKit power, DiskArbitration, `OSLogStore`, `NSWorkspace`, Network); `Alerts/` watches the alerts folder and posts notifications (`UserNotifications`); `Jobs/` gathers job facts (`SMJobCopyDictionary`, files) and runs the watcher.
 - `Resources/`: `Info.plist` and the two launchd plists (helper, menu app).
 - `docs/DIAGNOSTICS.md`: the database's tables and ready-made queries.

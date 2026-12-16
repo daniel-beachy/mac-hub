@@ -92,6 +92,11 @@ final class JobWatcher {
         lastCheck = result.snapshot.now
         var snap = result.snapshot
         snap.claudeAppRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: Self.claudeBundleID).isEmpty
+        if let name = snap.timeMachine?.driveName {
+            let seen = recorder.driveSeen(name)
+            snap.timeMachine?.driveMountedSince = seen.mountedSince
+            snap.timeMachine?.driveLastSeen = seen.lastSeen
+        }
         listProblems = [result.listProblem].compactMap { $0 } + (result.list?.problems ?? [])
         guard let list = result.list else {
             verdicts = []

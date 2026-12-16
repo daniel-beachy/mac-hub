@@ -44,6 +44,13 @@ final class JobProbe: @unchecked Sendable {
         for case .status(let name, _) in checks {
             result.snapshot.statuses[name] = Self.status(name)
         }
+        for case .backup(let folder, _) in checks {
+            let expanded = (folder as NSString).expandingTildeInPath
+            result.snapshot.backupFolders[expanded] = Self.backupFolder(expanded)
+        }
+        if checks.contains(where: { if case .timeMachine = $0 { true } else { false } }) {
+            result.snapshot.timeMachine = Self.timeMachine()
+        }
         return result
     }
 
@@ -167,6 +174,40 @@ final class JobProbe: @unchecked Sendable {
             return newest.map(FileAge.modified) ?? .missing
         } catch {
             return .unreadable(error.localizedDescription)
+        }
+    }
+
+    /// The copies in a backup folder: its files (not subfolders), newest two and how many.
+    static func backupFolder(_ path: String) -> BackupFolder {
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey, .fileSizeKey]
+        guard FileManager.default.fileExists(atPath: path) else { return .missing }
+        do {
+            let items = try FileManager.default.contentsOfDirectory(
+                at: URL(fileURLWithPath: path), includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
+            let copies = items.compactMap { url -> BackupCopy? in
+                guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                      let date = values.contentModificationDate else { return nil }
+                return BackupCopy(name: url.lastPathComponent, modified: date, size: Int64(values.fileSize ?? 0))
+            }.sorted { $0.modified > $1.modified }
+            return .copies(newest: copies.first, previous: copies.dropFirst().first, count: copies.count)
+        } catch {
+            return .unreadable(error.localizedDescription)
+        }
+    }
+
+    /// Time Machine's settings file; readable without admin.
+    static func timeMachine() -> TimeMachineFacts {
+        let file = URL(fileURLWithPath: "/Library/Preferences/com.apple.TimeMachine.plist")
+        guard FileManager.default.fileExists(atPath: file.path) else { return TimeMachineFacts(setUp: false) }
+        do {
+            let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+            guard let dict = plist as? [String: Any] else { return TimeMachineFacts(problem: "it isn't a dictionary") }
+            return TimeMachineFacts.parse(dict)
+        } catch let error as CocoaError where error.code == .fileReadNoPermission {
+            // macOS keeps this file behind Full Disk Access.
+            return TimeMachineFacts(problem: TimeMachineFacts.needsFullDiskAccess)
+        } catch {
+            return TimeMachineFacts(problem: error.localizedDescription)
         }
     }
 

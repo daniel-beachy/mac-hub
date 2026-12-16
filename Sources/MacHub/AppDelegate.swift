@@ -252,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addRecorderItems()
         addAlertItems()
         addJobItems()
+        addBackupItems()
 
         let folder = NSMenuItem(title: "Open Data Folder", action: #selector(openDataFolder), keyEquivalent: "")
         folder.target = self
@@ -405,6 +406,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let choose = NSMenuItem(title: "Choose the Jobs List…", action: #selector(chooseJobsList), keyEquivalent: "")
         choose.target = self
         submenu.addItem(choose)
+        top.submenu = submenu
+        menu.addItem(top)
+    }
+
+    /// One line per backup in the jobs list (rows with a `backup` or `timemachine` check).
+    private func addBackupItems() {
+        let backups = jobs.verdicts.filter { $0.backupSummary != nil }
+        guard !backups.isEmpty else { return }
+        let bad = backups.filter { $0.state == .bad }.count
+        let top = NSMenuItem(title: bad == 0 ? "Backups: all fine" : bad == 1 ? "Backups: 1 needs a look" : "Backups: \(bad) need a look",
+                             action: nil, keyEquivalent: "")
+        if bad > 0 { top.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil) }
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for verdict in backups {
+            let item = jobItem(verdict)
+            if verdict.problems.isEmpty, let summary = verdict.backupSummary {
+                item.title = "\(verdict.name)  —  \(summary)"
+            }
+            submenu.addItem(item)
+        }
         top.submenu = submenu
         menu.addItem(top)
     }

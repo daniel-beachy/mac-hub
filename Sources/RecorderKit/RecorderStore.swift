@@ -136,6 +136,14 @@ public final class RecorderStore {
             """, [.text(kind.rawValue), .double(before.timeIntervalSince1970)]).first.flatMap(Self.event)
     }
 
+    /// The newest drive event for a volume, optionally of one kind of change ("mounted").
+    public func lastDriveEvent(named name: String, change: String? = nil) throws -> Date? {
+        var sql = "SELECT MAX(at) FROM events WHERE kind = ? AND json_extract(details, '$.name') = ?"
+        var params: [SQLValue] = [.text(EventKind.drive.rawValue), .text(name)]
+        if let change { sql += " AND json_extract(details, '$.change') = ?"; params.append(.text(change)) }
+        return try db.query(sql, params).first?.first?.double.map { Date(timeIntervalSince1970: $0) }
+    }
+
     public func heartbeats(from start: Date, to end: Date = .distantFuture) throws -> [Heartbeat] {
         try db.query("""
             SELECT at, boot, power, charge, charging, battery_temp_c, thermal, lid_closed, capabilities, holding

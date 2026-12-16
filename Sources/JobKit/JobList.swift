@@ -8,11 +8,15 @@ import Foundation
 ///     `claude brain-follow-up`               a Claude scheduled task ran when its schedule said
 ///     `fresh "~/Library/Logs/backup.log" 2d` a file, or the newest file in a folder, changed within 2 days
 ///     `status inbox-pull 2h`                 the job's own status file says it didn't fail, and is under 2 h old
+///     `backup "~/Backups/vault" 2d`          a backup folder's newest copy is under 2 days old and not under half the size of the one before
+///     `timemachine 2d 7d`                    Time Machine finished a backup within 2 days when its drive was there, and its drive was connected within 7 days
 public enum JobCheck: Hashable, Sendable {
     case launchd(label: String, alwaysRunning: Bool)
     case claude(taskID: String)
     case fresh(path: String, within: TimeInterval)
     case status(name: String, within: TimeInterval?)
+    case backup(folder: String, within: TimeInterval)
+    case timeMachine(backupWithin: TimeInterval, driveWithin: TimeInterval)
 
     /// The launchd label or Claude task this check is about, used to match running jobs to rows.
     public var watchedID: WatchedID? {
@@ -142,8 +146,20 @@ public struct JobList: Equatable, Sendable {
                 throw CheckError(description: "a status name is a plain word, the file name without .json")
             }
             return .status(name: args[0], within: age)
+        case "backup":
+            guard args.count == 2, let age = parseAge(args[1]) else {
+                throw CheckError(description: "write `backup <folder> <age>`, such as `backup \"~/Backups/vault\" 2d`")
+            }
+            return .backup(folder: args[0], within: age)
+        case "timemachine":
+            let ages = args.map(parseAge)
+            guard args.count <= 2, !ages.contains(where: { $0 == nil }) else {
+                throw CheckError(description: "write `timemachine`, or `timemachine <backup age> <drive age>` such as `timemachine 2d 7d`")
+            }
+            return .timeMachine(backupWithin: ages.first.flatMap { $0 } ?? 2 * 86400,
+                                driveWithin: ages.count > 1 ? ages[1]! : 7 * 86400)
         default:
-            throw CheckError(description: "it should start with launchd, claude, fresh or status")
+            throw CheckError(description: "it should start with launchd, claude, fresh, status, backup or timemachine")
         }
     }
 

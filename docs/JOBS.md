@@ -40,6 +40,8 @@ Mac Hub reads three parts of the file:
 | `claude <task id>` | A Claude scheduled task missed a run, its last run ended in an error, or its last run never finished (often a permission prompt nobody answered) |
 | `fresh "<path>" <age>` | The file, or the newest item in the folder, hasn't changed within the age, or is missing |
 | `status <name> [age]` | The job's own status file says `failed`, is missing or unreadable, or is older than the age |
+| `backup "<folder>" <age>` | A backup folder's newest copy (a file, not a subfolder) is older than the age, or under half the size of the copy before it (a backup that ran but copied too little). Read as the folder is, so backup scripts don't change. The row also shows in the menu's Backups list, such as "2 h ago, 2.4 MB, 32 copies" |
+| `timemachine [backup age] [drive age]` | From Time Machine's settings file (`/Library/Preferences/com.apple.TimeMachine.plist`; macOS only lets apps with Full Disk Access read it, so until Mac Hub has that the row says "not checked"): no backup drive set up; automatic backups off; the last attempt failed; its drive was connected (going by Mac Hub's drive events) but no backup finished within the backup age (default 2 days; a drive plugged in under 2 hours ago gets time first); or its drive hasn't been connected within the drive age (default 7 days). Also in the Backups list |
 
 Ages are written like `30m`, `6h`, `2d` or `1w`. Put a path in double quotes if it contains a space; `~` means the home folder. One check that can't be read (a typo, say) makes its row bad, and the menu says why.
 

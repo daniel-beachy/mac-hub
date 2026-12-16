@@ -737,6 +737,15 @@ final class Recorder {
         (try? store?.events(from: .distantPast, kinds: [kind], limit: limit, newestFirst: true)) ?? []
     }
 
+    /// When a volume was mounted, if it is now, and when the recorder last saw it.
+    func driveSeen(_ name: String) -> (mountedSince: Date?, lastSeen: Date?) {
+        let lastSeen = try? store?.lastDriveEvent(named: name)
+        guard tracker.mountedExternalNames.contains(name) else { return (nil, lastSeen) }
+        // Mounted since before Mac Hub started has no "mounted" event: call it long ago.
+        let mounted = (try? store?.lastDriveEvent(named: name, change: "mounted")) ?? .distantPast
+        return (mounted, lastSeen)
+    }
+
     var recordingSince: Date? { store?.firstStartDate }
     var sizeOnDisk: Int64 {
         let extra = [Self.reportsFolder, Self.powerLogsFolder].reduce(Int64(0)) { total, folder in

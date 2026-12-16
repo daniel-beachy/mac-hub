@@ -69,6 +69,10 @@ public struct JobSnapshot: Sendable {
     public var files: [String: FileAge] = [:]
     /// By status name.
     public var statuses: [String: StatusFile] = [:]
+    /// By expanded path.
+    public var backupFolders: [String: BackupFolder] = [:]
+    /// Only read when a row has a `timemachine` check.
+    public var timeMachine: TimeMachineFacts?
 
     public init(now: Date, awakeSince: Date) {
         self.now = now
@@ -94,6 +98,8 @@ public struct JobVerdict: Equatable, Sendable {
     /// What a click opens: the run in Claude, or the job's log.
     public var link: URL?
     public var unlisted = false
+    /// For backups: one line for the menu's Backups list, such as "2 h ago, 2.4 MB, 32 copies".
+    public var backupSummary: String?
 }
 
 public enum JobHealth {
@@ -126,7 +132,11 @@ public enum JobHealth {
             case .claude(let id): result = claude(id, snap, calendar)
             case .fresh(let path, let within): result = fresh(path, within, snap)
             case .status(let name, let within): result = status(name, within, snap)
+            case .backup(let folder, let within): result = backup(folder, within, snap, calendar)
+            case .timeMachine(let backupWithin, let driveWithin):
+                result = timeMachine(backupWithin, driveWithin, snap, calendar)
             }
+            if verdict.backupSummary == nil { verdict.backupSummary = result.backupSummary }
             verdict.problems += result.problems
             verdict.notes += result.notes
             if verdict.link == nil { verdict.link = result.link }
@@ -145,6 +155,7 @@ public enum JobHealth {
         var link: URL?
         var unchecked = false
         var paused = false
+        var backupSummary: String?
     }
 
     static func launchd(_ label: String, _ alwaysRunning: Bool, _ snap: JobSnapshot) -> CheckResult {
@@ -336,6 +347,7 @@ extension JobHealth {
         for verdict in sorted {
             let name = verdict.unlisted ? "\(verdict.name) (not in the list)" : verdict.name
             lines.append("\(mark[verdict.state]!.padding(toLength: 13, withPad: " ", startingAt: 0)) \(name)")
+            if verdict.problems.isEmpty, let summary = verdict.backupSummary { lines.append("              Backup: \(summary)") }
             for text in verdict.problems + verdict.notes { lines.append("              \(text)") }
         }
         let bad = verdicts.filter { $0.state == .bad }.count
