@@ -43,9 +43,9 @@ One row per thing that happened.
 | `boot` | First recorder start after a boot, dated at the boot time. The summary says how the previous boot ended | `cause` (normal, update, panic, watchdog, unexpected, unknown), `headline`, `shutdown_reason`, `last_heartbeat`, `power_off_at`, `apps`, `drives` |
 | `recorder_start` | Every start of the menu app | `model`, `macos`, `pid` |
 | `power_off` | macOS announced a restart, shutdown or logout | `apps`, `drives` |
-| `sleep` | Going to sleep, and why when it's clear (lid closed, on battery). With the lid closed on power while something holds off sleep, it reads "Lid closed: dark wake" and `dark_wake` is true: the Mac keeps running, but the display, sound and Bluetooth audio stop (AirPods disconnect). Unplugging during that dark wake adds "Unplugged with the lid closed: going to sleep", since macOS then sleeps without telling apps again. `last_sleep_reason` is left over from the sleep before, so ignore it | `last_sleep_reason`, `power`, `lid_closed`, `dark_wake`, `sleep_wake_uuid` |
-| `wake` | Woke, into a dark or full wake. "Back to a full wake after … in dark wake" ends a lid-closed dark wake. "Didn't actually sleep" means the sleep was cut short (the lid opened again within seconds and macOS's sleep cycle ID didn't change); its `wake_reason` is the old one | `wake_reason`, `wake_type`, `capabilities` (15 full, 9 dark), `sleep_wake_uuid` |
-| `capability` | Dark wake ↔ full wake without a sleep, such as a closed lid on power | `capabilities`, `from` |
+| `sleep` | Going to sleep, and why when it's clear (lid closed, on battery). On power while something holds off sleep, closing the lid reads "Lid closed: dark wake" and choosing Sleep reads "Sleep held off: dark wake instead", and `dark_wake` is true: the Mac keeps running, but the display, sound and Bluetooth audio stop (AirPods disconnect). Unplugging during that dark wake adds "Unplugged with the lid closed: going to sleep", since macOS then sleeps without telling apps again. `last_sleep_reason` is left over from the sleep before, so ignore it | `last_sleep_reason`, `power`, `lid_closed`, `dark_wake`, `sleep_wake_uuid` |
+| `wake` | Woke, into a dark or full wake. "Back to a full wake after … in dark wake" ends a dark wake. "Didn't actually sleep" means the sleep was cut short (the lid opened again within seconds and macOS's sleep cycle ID didn't change); its `wake_reason` is the old one | `wake_reason`, `wake_type`, `capabilities` (15 full, 9 dark), `sleep_wake_uuid` |
+| `capability` | Dark wake ↔ full wake while awake. Not recorded during a sleep or dark wake, which macOS flips these during; the `sleep` and `wake` events cover those | `capabilities`, `from` |
 | `lid` | Lid opened or closed | `power` |
 | `display` | Display on or off | |
 | `screen_lock` | Locked or unlocked. macOS locks on every sleep, even one cut short, and unlocks by itself if the lid opens within the password delay | |
@@ -56,8 +56,8 @@ One row per thing that happened.
 | `battery` | Once a day | `CycleCount`, `AppleRawMaxCapacity`, `DesignCapacity`, ... |
 | `app_launch`, `app_quit` | Regular apps opened and quit | `bundle_id`, `pid`, `version` |
 | `app_update` | An app came back with a new version. When it relaunched within 2 minutes of quitting, it was most likely its own updater, which stops anything running inside it | `bundle_id`, `from`, `to`, `quit_seconds_before` |
-| `hold` | A process started or stopped keeping the Mac awake: anything holding `PreventSystemSleep`, and `caffeinate` of any kind (Mac Hub's own helper has `keep_awake`). Checked each minute, so a long job run under `caffeinate` leaves the minute it ended | `process`, `pid`, `held_seconds`, `start_known` |
-| `drive` | Disks and volumes appearing, mounting, unmounting and disappearing (external and disk images only) | `change`, `cause` (eject, sleep, shutdown), `verdict` (clean eject, yanked, lost during sleep, ...), `name`, `volume_uuid`, `watched` |
+| `hold` | A process started or stopped keeping the Mac awake: anything holding `PreventSystemSleep`, and `caffeinate` of any kind (Mac Hub's own helper has `keep_awake`; macOS's own brief holds, such as WindowServer's at wake, are left out). Checked each minute, so a long job run under `caffeinate` leaves the minute it ended | `process`, `pid`, `held_seconds`, `start_known` |
+| `drive` | Disks and volumes appearing, mounting, unmounting and disappearing (external and disk images only). "Around sleep" counts only real sleeps: in a dark wake drives keep running, so a pull then is "Yanked". "Not connected" is a new drive that appeared and vanished within seconds while the screen was locked: macOS's accessory security turned it away | `change`, `cause` (eject, sleep, shutdown), `verdict` (clean eject, yanked, lost during sleep, not allowed while locked, ...), `name`, `volume_uuid`, `watched` |
 | `network` | Online or offline, and over what | `interfaces`, `expensive` |
 | `install` | An entry from `InstallHistory.plist` (macOS and package installs), found within 5 minutes and dated when it installed | `name`, `version`, `installer` |
 | `report` | A new diagnostic report (crash, hang, resource use), found within 5 minutes; a copy is in `reports/` | `file`, `folder` |
@@ -72,7 +72,7 @@ One row a minute while the Mac is awake: `power`, `charge` (%), `charging`, `bat
 
 ### `log_lines`
 
-Lines copied from the unified log every 5 minutes: powerd's `sleepWake` category (every sleep, dark wake and full wake, with the reason) and Mac Hub's own log.
+Lines copied from the unified log every 5 minutes: powerd's `sleepWake` category (every sleep, dark wake and full wake, with the reason) and Mac Hub's own log. The copied timeline leaves out lines that repeat all day (powerd's performance mode every 30 s, its wake bookkeeping, Mac Hub's "Checked N jobs: 0 need a look"), and lists only holder names for the every-15-minutes `assertions` snapshots; the database keeps them all.
 
 ### `meta`
 

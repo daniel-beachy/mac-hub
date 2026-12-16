@@ -36,8 +36,12 @@ final class Recorder {
     private var lastWakeAt: Date?
     /// macOS's sleep cycle ID when the last sleep began, to tell a sleep cut short.
     private var sleepCycleAtSleep: String?
-    /// Whether the last "going to sleep" was really a dark wake (lid closed on power, sleep held off).
+    /// Whether the last "going to sleep" was really a dark wake (on power, sleep held off).
     private var sleepWasDarkWake = false
+    /// The last real sleep and wake, leaving out dark wakes, for telling why a drive went away.
+    private var driveSleepAt: Date?
+    private var driveWakeAt: Date?
+    private var screenLocked = false
     private var powerOffAt: Date?
     private var lastLid: Bool?
     private var lastCapabilities: Int?
@@ -123,8 +127,13 @@ final class Recorder {
         }
         lastThermal = SystemProbe.thermal()
         lastHolding = HelperStateFile.read()?.holding
-        lastSleepAt = try? store?.lastEvent(kind: .sleep)?.at
+        let lastSleep = try? store?.lastEvent(kind: .sleep)
+        lastSleepAt = lastSleep?.at
         lastWakeAt = try? store?.lastEvent(kind: .wake)?.at
+        if lastSleep?.details["dark_wake"] != .bool(true) { driveSleepAt = lastSleepAt }
+        driveWakeAt = lastWakeAt
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        screenLocked = (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
     // MARK: Recording
@@ -256,7 +265,8 @@ final class Recorder {
             let power = SystemProbe.powerSource().rawValue
             let lid = SystemProbe.lidClosed()
             let heldOff = !SystemProbe.pidsHoldingPreventSystemSleep().isEmpty
-            sleepWasDarkWake = SleepWords.isDarkWake(lidClosed: lid, power: power, sleepHeldOff: heldOff)
+            sleepWasDarkWake = SleepWords.isDarkWake(power: power, sleepHeldOff: heldOff)
+            if !sleepWasDarkWake { driveSleepAt = lastSleepAt }
             details["power"] = .string(power)
             if let lid { details["lid_closed"] = .bool(lid) }
             details["dark_wake"] = .bool(sleepWasDarkWake)
@@ -268,6 +278,7 @@ final class Recorder {
             let now = Date()
             let sleptFor = lastSleepAt.map { now.timeIntervalSince($0) }
             lastWakeAt = now
+            if !sleepWasDarkWake { driveWakeAt = now }
             let details = RecorderProbes.wakeDetails()
             let caps = RecorderProbes.systemCapabilities()
             lastCapabilities = caps
@@ -299,8 +310,10 @@ final class Recorder {
         if let caps, caps != lastCapabilities {
             let before = lastCapabilities
             lastCapabilities = caps
-            // Sleep and wake are recorded on their own; this catches dark <-> full wake while awake.
+            // Sleep and wake are recorded on their own (a dark wake as a "sleep"), and macOS
+            // flips these a while after them; this catches dark <-> full wake while awake.
             guard caps != 0, let before, before != 0 else { return }
+            if let sleep = lastSleepAt, lastWakeAt.map({ $0 < sleep }) ?? true { return }
             let to = RecorderProbes.capabilityName(caps)
             let text = to == "dark wake"
                 ? "Full wake → dark wake (screen off, background only)"
@@ -347,6 +360,7 @@ final class Recorder {
                 if sleepWasDarkWake, SystemProbe.lidClosed() == true {
                     sleepWasDarkWake = false
                     lastSleepAt = Date()
+                    driveSleepAt = lastSleepAt
                     let wake = RecorderProbes.wakeDetails()
                     sleepCycleAtSleep = wake["sleep_wake_uuid"]?.string
                     record(.sleep, SleepWords.unpluggedInDarkWake,
@@ -411,9 +425,13 @@ final class Recorder {
         on(NSWorkspace.didTerminateApplicationNotification) { r, app in r.appChanged(app, launched: false) }
 
         let distributed = DistributedNotificationCenter.default()
-        for (name, text) in [("com.apple.screenIsLocked", "Screen locked"), ("com.apple.screenIsUnlocked", "Screen unlocked")] {
+        for (name, text, locked) in [("com.apple.screenIsLocked", "Screen locked", true),
+                                     ("com.apple.screenIsUnlocked", "Screen unlocked", false)] {
             observers.append(distributed.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.record(.screenLock, text) }
+                MainActor.assumeIsolated {
+                    self?.screenLocked = locked
+                    self?.record(.screenLock, text)
+                }
             })
         }
     }
@@ -527,8 +545,8 @@ final class Recorder {
     // MARK: Drives
 
     private func handleDrive(_ change: DriveTracker.Change) {
-        let context = DriveTracker.Context(now: Date(), lastSleepAt: lastSleepAt, lastWakeAt: lastWakeAt,
-                                           powerOffAt: powerOffAt)
+        let context = DriveTracker.Context(now: Date(), lastSleepAt: driveSleepAt, lastWakeAt: driveWakeAt,
+                                           powerOffAt: powerOffAt, screenLocked: screenLocked)
         let output = tracker.apply(change, context: context)
         guard drivesReady else { return }
         if let output { record(.drive, output.summary, output.details) }
@@ -719,7 +737,7 @@ final class Recorder {
         (try? store?.events(from: .distantPast, kinds: [kind], limit: limit, newestFirst: true)) ?? []
     }
 
-    var recordingSince: Date? { store?.firstEventDate }
+    var recordingSince: Date? { store?.firstStartDate }
     var sizeOnDisk: Int64 {
         let extra = [Self.reportsFolder, Self.powerLogsFolder].reduce(Int64(0)) { total, folder in
             let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []

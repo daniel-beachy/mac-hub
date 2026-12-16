@@ -156,6 +156,17 @@ Paused: something, in prose.
         #expect(failed.endedInError)
         failed.lastTurnEnded = Date(timeIntervalSince1970: 500)  // a later turn finished
         #expect(!failed.endedInError)
+
+        let limited = ClaudeFiles.parseRun(Data("""
+        { "sessionId": "s", "scheduledTaskId": "t", "createdAt": 1, "errorAt": 1796659237248,
+          "error": "You've hit your 5-hour limit · resets 4:30am (America/Los_Angeles)" }
+        """.utf8), sessionID: "s")
+        #expect(limited?.usageLimit == "5-hour usage limit (resets 4:30am)")
+        #expect(limited?.endedInError == true)
+        failed.error = "You've hit your Fable limit · resets Nov 21 at 9am (America/Los_Angeles). Switch to another model"
+        #expect(failed.usageLimit == "Fable usage limit (resets Nov 21 at 9am)")
+        failed.error = "No message found with message.uuid of: 2a3a"
+        #expect(failed.usageLimit == nil)
     }
 
     @Test func readsStatusFiles() throws {
@@ -246,6 +257,14 @@ Paused: something, in prose.
         run.errorAt = at("2026-12-10 08:01")
         snap.claudeRuns["follow-up"] = run
         #expect(verdict("Follow-up", snap).problems[0].contains("stopped with an error"))
+        // The app's own words for the error, and the usage limit by name.
+        run.error = "Failed to authenticate. API Error: 403"
+        snap.claudeRuns["follow-up"] = run
+        #expect(verdict("Follow-up", snap).problems[0].hasSuffix("stopped with an error: Failed to authenticate. API Error: 403"))
+        run.error = "You've hit your weekly limit · resets 9am (America/Los_Angeles)"
+        snap.claudeRuns["follow-up"] = run
+        #expect(verdict("Follow-up", snap).problems[0].contains("hit your weekly usage limit (resets 9am) and didn't finish"))
+        run.error = nil
         run.errorAt = nil
         run.completedTurns = 0
         snap.claudeRuns["follow-up"] = run

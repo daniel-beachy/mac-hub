@@ -10,10 +10,15 @@ public struct AwakeHolder: Hashable, Sendable {
         self.process = process
     }
 
+    /// macOS's own processes that hold off sleep for a moment around sleep and wake,
+    /// such as WindowServer's grace period when a display comes back.
+    static let systemProcesses: Set<String> = ["WindowServer", "powerd", "kernel_task", "loginwindow"]
+
     /// Worth following: anything holding a full `PreventSystemSleep`, and `caffeinate` of any kind.
-    /// Mac Hub's own helper has its own events.
+    /// Mac Hub's own helper has its own events, and macOS's brief holds aren't worth a line.
     public static func isWatched(process: String, type: String) -> Bool {
-        process != "MacHubAwake" && (type == "PreventSystemSleep" || process == "caffeinate")
+        process != "MacHubAwake" && !systemProcesses.contains(process)
+            && (type == "PreventSystemSleep" || process == "caffeinate")
     }
 }
 
@@ -85,9 +90,10 @@ public enum AppUpdates {
 /// - A sleep cut short (the lid opened again within a second or two) still sends macOS's
 ///   "going to sleep" and "woke" messages, and the wake reason left over from the
 ///   previous wake.
-/// - With the lid closed on power and something holding off sleep (Mac Hub's keep-awake,
-///   `caffeinate -s`), macOS sends the same messages but goes into a dark wake: programs,
-///   the network and drives keep running; the display, sound and Bluetooth audio stop.
+/// - On power with something holding off sleep (Mac Hub's keep-awake, `caffeinate -s`),
+///   closing the lid or choosing Sleep sends the same messages, but macOS goes into a dark
+///   wake: programs, the network and drives keep running; the display, sound and Bluetooth
+///   audio stop.
 public enum SleepWords {
     /// A wake this soon after starting to sleep, in the same sleep cycle, means the
     /// sleep was cut short.
@@ -97,8 +103,10 @@ public enum SleepWords {
     /// `sleepHeldOff` is true when something holds off system sleep (a
     /// `PreventSystemSleep` assertion), which macOS only honors on power.
     public static func goingToSleep(lidClosed: Bool?, power: String, sleepHeldOff: Bool = false) -> String {
-        if isDarkWake(lidClosed: lidClosed, power: power, sleepHeldOff: sleepHeldOff) {
-            return "Lid closed: dark wake (still running; display, sound and Bluetooth audio off)"
+        if isDarkWake(power: power, sleepHeldOff: sleepHeldOff) {
+            return lidClosed == true
+                ? "Lid closed: dark wake (still running; display, sound and Bluetooth audio off)"
+                : "Sleep held off: dark wake instead (still running; display, sound and Bluetooth audio off)"
         }
         switch (lidClosed, power) {
         case (true, "battery"):
@@ -116,9 +124,10 @@ public enum SleepWords {
     /// sleeps, but sends apps no second "going to sleep" message.
     public static let unpluggedInDarkWake = "Unplugged with the lid closed: going to sleep (keep-awake only works on power)"
 
-    /// Whether a "going to sleep" message is really the start of a dark wake.
-    public static func isDarkWake(lidClosed: Bool?, power: String, sleepHeldOff: Bool) -> Bool {
-        lidClosed == true && power == "ac" && sleepHeldOff
+    /// Whether a "going to sleep" message is really the start of a dark wake: on power,
+    /// with something holding off sleep, whether the lid closed or Sleep was chosen.
+    public static func isDarkWake(power: String, sleepHeldOff: Bool) -> Bool {
+        power == "ac" && sleepHeldOff
     }
 
     /// `sameCycle` is true when macOS's sleep cycle ID didn't change between the sleep

@@ -54,7 +54,8 @@ Click the Mac Hub icon in the menu bar.
 Use the USB stick, not a drive that matters.
 
 1. Plugged in, close the lid. Plug in the USB stick. Wait 30 seconds, then open the lid.
-   - **Expected** in **Recent Events**: "Disk appeared: …", "Volume appeared: …" and "Mounted: …", with times from while the lid was closed.
+   - **Expected:** it doesn't connect. A closed lid locks the Mac, and macOS doesn't connect a new accessory while it's locked (System Settings > Privacy & Security > "Allow accessories to connect"). **Recent Events** shows "Not connected: … (macOS doesn't connect new accessories while the Mac is locked)". Unplug it.
+   - Plugged in with the lid open, macOS may ask "Allow accessory to connect?" the first time; allow it.
 2. Eject it in Finder, then pull it out.
    - **Expected:** "Unmounted (ejected): …", then "Removed after a clean eject: …".
 3. Plug it in again, wait until it shows in Finder, then pull it out **without** ejecting.
@@ -70,7 +71,7 @@ Use the USB stick, not a drive that matters.
 ## 7. Sleep from the menu (3 min)
 
 1. Apple menu > **Sleep**. Wait 1 minute, then wake it with a key and unlock.
-2. **Expected** in **Recent Events**: "Going to sleep", then "Woke into a full wake: …" with a reason such as a key or the lid.
+2. **Expected** in **Recent Events**, plugged in with keep-awake on: "Sleep held off: dark wake instead", then "Back to a full wake after 1 min in dark wake". The hold keeps the Mac running even when you choose Sleep; only the display goes off. On battery, or with keep-awake off, it really sleeps: "Going to sleep", then "Woke into a full wake: …".
 
 ## 8. Copy the timeline (1 min)
 

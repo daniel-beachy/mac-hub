@@ -48,7 +48,7 @@ Ages are written like `30m`, `6h`, `2d` or `1w`. Put a path in double quotes if 
 Mac Hub reads the Claude app's own `scheduled-tasks.json` and its run records. Their format is undocumented, so Mac Hub reads them defensively. If they can't be read, those rows show as "not checked" instead of raising false alarms.
 
 - **A missed run:** Mac Hub looks at the latest time the task's cron schedule fired, more than 3 hours ago. If the task hasn't run since that slot, the run was missed. A run that's late because the Mac was asleep still counts. The alert says if the Claude app isn't running.
-- **A failed or stuck run:** the newest run ended in an error, or it has made no progress for 2 hours without finishing.
+- **A failed or stuck run:** the newest run ended in an error, or it has made no progress for 2 hours without finishing. The error is quoted from the Claude app; a usage limit reads "hit your weekly usage limit (resets 9am) and didn't finish; run it again after that".
 - **Not judged:** paused tasks show as paused. One-time tasks are watched only if a row names them.
 
 ### Status files

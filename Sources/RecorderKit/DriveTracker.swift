@@ -45,12 +45,18 @@ public struct DriveTracker: Sendable {
         public var lastSleepAt: Date?
         public var lastWakeAt: Date?
         public var powerOffAt: Date?
+        /// The screen is locked (a closed lid locks it). macOS won't connect a new
+        /// accessory while it's locked.
+        public var screenLocked: Bool
 
-        public init(now: Date = Date(), lastSleepAt: Date? = nil, lastWakeAt: Date? = nil, powerOffAt: Date? = nil) {
+        /// Pass only real sleeps: in a dark wake drives stay mounted and in use.
+        public init(now: Date = Date(), lastSleepAt: Date? = nil, lastWakeAt: Date? = nil, powerOffAt: Date? = nil,
+                    screenLocked: Bool = false) {
             self.now = now
             self.lastSleepAt = lastSleepAt
             self.lastWakeAt = lastWakeAt
             self.powerOffAt = powerOffAt
+            self.screenLocked = screenLocked
         }
 
         var asleepOrJustWoke: Bool {
@@ -75,6 +81,11 @@ public struct DriveTracker: Sendable {
     public var watchedNames: Set<String>
     private(set) var known: [String: DriveInfo] = [:]
     private(set) var unmountCause: [String: String] = [:]
+    private(set) var appearedAt: [String: Date] = [:]
+
+    /// A volume that comes and goes this fast, never mounted, while the screen is locked
+    /// was turned away by macOS's accessory security.
+    static let refusedWithin: TimeInterval = 5
 
     public init(watchedNames: [String] = []) {
         self.watchedNames = Set(watchedNames.map { $0.lowercased() })
@@ -95,6 +106,7 @@ public struct DriveTracker: Sendable {
         case .appeared(let info):
             let isNew = known[info.id] == nil
             known[info.id] = info
+            if isNew { appearedAt[info.id] = context.now }
             guard isNew, info.isExternal || info.isVirtual else { return nil }
             let what = info.isWholeDisk ? "Disk" : "Volume"
             return output(info, "\(what) appeared: \(label(info))", ["change": .string("appeared")])
@@ -124,6 +136,7 @@ public struct DriveTracker: Sendable {
         case .disappeared(let id):
             guard let info = known.removeValue(forKey: id) else { return nil }
             let cause = unmountCause.removeValue(forKey: id)
+            let appeared = appearedAt.removeValue(forKey: id)
             guard info.isExternal || info.isVirtual else { return nil }
             let what = info.isWholeDisk ? "Disk" : "Volume"
             if info.isWholeDisk {
@@ -145,6 +158,10 @@ public struct DriveTracker: Sendable {
             } else if cause == "eject" {
                 verdict = "clean eject"
                 text = "Removed after a clean eject: \(info.name)"
+            } else if cause == nil, context.screenLocked, !info.isVirtual,
+                      let appeared, context.now.timeIntervalSince(appeared) <= Self.refusedWithin {
+                verdict = "not allowed while locked"
+                text = "Not connected: \(info.name) (macOS doesn't connect new accessories while the Mac is locked)"
             } else if let cause {
                 verdict = "removed after \(cause) unmount"
                 text = "Removed after it was unmounted by \(cause): \(info.name)"

@@ -30,6 +30,8 @@ import Testing
         #expect(AwakeHolder.isWatched(process: "backupd", type: "PreventSystemSleep"))
         #expect(!AwakeHolder.isWatched(process: "MacHubAwake", type: "PreventSystemSleep"))
         #expect(!AwakeHolder.isWatched(process: "sharingd", type: "PreventUserIdleSystemSleep"))
+        // WindowServer holds off sleep for a moment when a display comes back.
+        #expect(!AwakeHolder.isWatched(process: "WindowServer", type: "PreventSystemSleep"))
         #expect(HoldTracker.duration(30) == "under a minute")
         #expect(HoldTracker.duration(3600) == "1 h")
     }
@@ -77,5 +79,14 @@ import Testing
         #expect(SleepWords.woke(capability: "full wake", reason: "lid", afterSleeping: nil, sameCycle: false, fromDarkWake: true)
                 == "Back to a full wake from dark wake")
         #expect(SleepWords.unpluggedInDarkWake.hasPrefix("Unplugged with the lid closed: going to sleep"))
+    }
+
+    @Test func sleepFromTheMenuOnPowerIsDarkWake() {
+        // Apple menu > Sleep with the lid open and the hold on: macOS goes into a dark wake too.
+        #expect(SleepWords.isDarkWake(power: "ac", sleepHeldOff: true))
+        #expect(SleepWords.goingToSleep(lidClosed: false, power: "ac", sleepHeldOff: true)
+                == "Sleep held off: dark wake instead (still running; display, sound and Bluetooth audio off)")
+        #expect(!SleepWords.isDarkWake(power: "battery", sleepHeldOff: true))
+        #expect(SleepWords.goingToSleep(lidClosed: false, power: "ac", sleepHeldOff: false) == "Going to sleep")
     }
 }

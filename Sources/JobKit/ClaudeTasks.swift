@@ -31,11 +31,14 @@ public struct ClaudeRun: Equatable, Sendable {
     public var lastTurnEnded: Date?
     public var completedTurns: Int
     public var errorAt: Date?
+    /// The error the app showed, such as "You've hit your weekly limit · resets 9am (America/Los_Angeles)".
+    public var error: String?
 
     public init(sessionID: String, taskID: String, started: Date, lastActivity: Date? = nil,
-                lastTurnEnded: Date? = nil, completedTurns: Int = 0, errorAt: Date? = nil) {
+                lastTurnEnded: Date? = nil, completedTurns: Int = 0, errorAt: Date? = nil, error: String? = nil) {
         self.sessionID = sessionID; self.taskID = taskID; self.started = started; self.lastActivity = lastActivity
         self.lastTurnEnded = lastTurnEnded; self.completedTurns = completedTurns; self.errorAt = errorAt
+        self.error = error
     }
 
     /// Opens the run in the Claude app.
@@ -45,6 +48,24 @@ public struct ClaudeRun: Equatable, Sendable {
     public var endedInError: Bool {
         guard let errorAt else { return false }
         return errorAt >= (lastTurnEnded ?? errorAt).addingTimeInterval(-5)
+    }
+
+    /// The usage limit the run hit, such as "weekly usage limit (resets 9am)", or nil
+    /// when the error was something else. Reads the app's wording: "You've hit your
+    /// weekly limit · resets 9am (America/Los_Angeles)", "…your 5-hour limit…".
+    public var usageLimit: String? {
+        guard let error, let hit = error.range(of: "hit your "),
+              let limit = error.range(of: " limit", range: hit.upperBound..<error.endIndex) else { return nil }
+        let which = String(error[hit.upperBound..<limit.lowerBound])
+        guard !which.isEmpty, which.count <= 30 else { return nil }
+        var text = "\(which) usage limit"
+        if let resets = error.range(of: "resets ") {
+            let rest = error[resets.upperBound...]
+            let end = rest.firstIndex { "(.".contains($0) } ?? rest.endIndex
+            let when = rest[..<end].trimmingCharacters(in: .whitespaces)
+            if !when.isEmpty { text += " (resets \(when))" }
+        }
+        return text
     }
 }
 
@@ -89,7 +110,8 @@ public enum ClaudeFiles {
             lastActivity: date(entry["lastActivityAt"]),
             lastTurnEnded: date(entry["lastTurnEdgeAt"]),
             completedTurns: (entry["completedTurns"] as? Int) ?? 0,
-            errorAt: date(entry["errorAt"]))
+            errorAt: date(entry["errorAt"]),
+            error: (entry["error"] as? String).flatMap { $0.isEmpty ? nil : $0 })
     }
 
     /// Milliseconds or seconds since 1970, or an ISO 8601 string.

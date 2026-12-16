@@ -192,7 +192,15 @@ public enum JobHealth {
         // The run before this one may have ended badly; judge the newest run we know of.
         if let run, run.started >= (task.lastRunAt ?? run.started).addingTimeInterval(-15 * 60) {
             if run.endedInError {
-                result.problems.append("Its last run (\(format(run.started, snap.now, calendar))) stopped with an error.")
+                let when = format(run.started, snap.now, calendar)
+                if let limit = run.usageLimit {
+                    result.problems.append("Its last run (\(when)) hit your \(limit) and didn't finish; run it again after that.")
+                } else if let error = run.error {
+                    let clipped = error.count > 160 ? error.prefix(157) + "..." : Substring(error)
+                    result.problems.append("Its last run (\(when)) stopped with an error: \(clipped)")
+                } else {
+                    result.problems.append("Its last run (\(when)) stopped with an error.")
+                }
             } else if run.completedTurns == 0,
                       snap.now.timeIntervalSince(run.lastActivity ?? run.started) > stuckAfter {
                 result.problems.append("Its last run (\(format(run.started, snap.now, calendar))) never finished; it may be waiting for permission.")

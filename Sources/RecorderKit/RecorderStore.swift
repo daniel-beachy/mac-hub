@@ -160,8 +160,11 @@ public final class RecorderStore {
         }
     }
 
-    public var firstEventDate: Date? {
-        (try? db.query("SELECT MIN(at) FROM events"))?.first?.first?.double.map { Date(timeIntervalSince1970: $0) }
+    /// When the recorder first started. Older events (crash reports, installs) are
+    /// recorded with their own dates, so the oldest event says nothing about this.
+    public var firstStartDate: Date? {
+        (try? db.query("SELECT MIN(at) FROM events WHERE kind = ?", [.text(EventKind.recorderStart.rawValue)]))?
+            .first?.first?.double.map { Date(timeIntervalSince1970: $0) }
     }
 
     /// The database plus its write-ahead log, in bytes.

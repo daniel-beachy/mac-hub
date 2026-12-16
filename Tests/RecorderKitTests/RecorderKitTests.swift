@@ -170,6 +170,30 @@ private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(gone?.details["verdict"] == .string("lost during sleep"))
     }
 
+    @Test func ejectSoonAfterADarkWakeIsAnEject() {
+        // The recorder leaves dark wakes out of the context, so only a real sleep long ago shows.
+        var tracker = DriveTracker()
+        mounted(&tracker, at: t0.addingTimeInterval(7200))
+        let ctx = DriveTracker.Context(now: t0.addingTimeInterval(7230), lastSleepAt: t0, lastWakeAt: t0.addingTimeInterval(60))
+        let unmount = tracker.apply(.unmounted(id: volume.id), context: ctx)
+        #expect(unmount?.details["cause"] == .string("eject"))
+    }
+
+    @Test func refusedWhileLocked() {
+        // A new drive plugged in while the Mac is locked: it shows up and is dropped at once.
+        var tracker = DriveTracker()
+        let locked = DriveTracker.Context(now: t0, screenLocked: true)
+        _ = tracker.apply(.appeared(volume), context: locked)
+        let gone = tracker.apply(.disappeared(id: volume.id), context: .init(now: t0.addingTimeInterval(0.4), screenLocked: true))
+        #expect(gone?.details["verdict"] == .string("not allowed while locked"))
+        #expect(gone?.summary.hasPrefix("Not connected: Backup") == true)
+        // Unlocked, or there a while: plainly removed.
+        var other = DriveTracker()
+        _ = other.apply(.appeared(volume), context: locked)
+        let later = other.apply(.disappeared(id: volume.id), context: .init(now: t0.addingTimeInterval(60), screenLocked: true))
+        #expect(later?.details["verdict"] == .string("removed while not mounted"))
+    }
+
     @Test func unmountedByShutdown() {
         var tracker = DriveTracker()
         mounted(&tracker)
@@ -217,5 +241,26 @@ private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
         let sleepIndex = lines.firstIndex { $0.contains("Going to sleep") }!
         let logIndex = lines.firstIndex { $0.contains("Entering Sleep") }!
         #expect(sleepIndex < logIndex)
+    }
+
+    @Test func leavesOutRoutineNoise() {
+        func line(_ process: String, _ message: String) -> LogLine {
+            LogLine(at: t0, process: process, subsystem: "", category: "", message: message)
+        }
+        #expect(Timeline.isNoise(line("powerd", "Current PerfMode: Unrestricted, Target PerfMode: Restricted")))
+        #expect(Timeline.isNoise(line("powerd", "vm.darkwake_mode: 0 -> 0")))
+        #expect(Timeline.isNoise(line("powerd", "<private>")))
+        #expect(Timeline.isNoise(line("MacHub", "Checked 19 jobs: 0 need a look")))
+        #expect(!Timeline.isNoise(line("MacHub", "Checked 19 jobs: 1 need a look")))
+        #expect(!Timeline.isNoise(line("powerd", "Entering DarkWake state due to 'Clamshell Sleep'")))
+        #expect(!Timeline.isNoise(line("powerd", "DarkWake from Deep Idle [CDNP] : due to wifibt")))
+
+        let periodic = RecordedEvent(at: t0, kind: .assertions, summary: "3 power assertions (every 15 minutes): a, b",
+                                     details: ["holders": .string("a: X \"long\"")])
+        let atSleep = RecordedEvent(at: t0, kind: .assertions, summary: "3 power assertions (going to sleep): a, b",
+                                    details: ["holders": .string("b: Y \"long\"")])
+        let text = Timeline.render(events: [periodic, atSleep], logLines: [], heartbeats: [], from: t0, to: t0)
+        #expect(!text.contains("[a: X"))
+        #expect(text.contains("[b: Y"))
     }
 }
