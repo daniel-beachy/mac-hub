@@ -112,6 +112,10 @@ public enum SleepWords {
         }
     }
 
+    /// Unplugging during a lid-closed dark wake: macOS ignores the hold on battery and
+    /// sleeps, but sends apps no second "going to sleep" message.
+    public static let unpluggedInDarkWake = "Unplugged with the lid closed: going to sleep (keep-awake only works on power)"
+
     /// Whether a "going to sleep" message is really the start of a dark wake.
     public static func isDarkWake(lidClosed: Bool?, power: String, sleepHeldOff: Bool) -> Bool {
         lidClosed == true && power == "ac" && sleepHeldOff

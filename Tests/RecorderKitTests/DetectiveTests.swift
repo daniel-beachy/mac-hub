@@ -76,5 +76,6 @@ import Testing
                 == "Back to a full wake after 6 h 13 min in dark wake")
         #expect(SleepWords.woke(capability: "full wake", reason: "lid", afterSleeping: nil, sameCycle: false, fromDarkWake: true)
                 == "Back to a full wake from dark wake")
+        #expect(SleepWords.unpluggedInDarkWake.hasPrefix("Unplugged with the lid closed: going to sleep"))
     }
 }

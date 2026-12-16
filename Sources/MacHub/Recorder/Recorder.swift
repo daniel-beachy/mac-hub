@@ -342,6 +342,16 @@ final class Recorder {
                 record(.power, "Charger plugged in (\(watts.map { "\(Int($0)) W" } ?? "? W")\(name))\(charge)", details)
             case .battery:
                 record(.power, "On battery\(charge)", details)
+                // Unplugged during a lid-closed dark wake: macOS drops the hold and really
+                // sleeps, without telling apps it's going to sleep again.
+                if sleepWasDarkWake, SystemProbe.lidClosed() == true {
+                    sleepWasDarkWake = false
+                    lastSleepAt = Date()
+                    let wake = RecorderProbes.wakeDetails()
+                    sleepCycleAtSleep = wake["sleep_wake_uuid"]?.string
+                    record(.sleep, SleepWords.unpluggedInDarkWake,
+                           wake.merging(["power": .string("battery"), "lid_closed": .bool(true), "dark_wake": .bool(false)]) { $1 })
+                }
             case .unknown:
                 record(.power, "Power source unknown", details)
             }
